@@ -22,31 +22,24 @@ dp = Dispatcher()
 daily_data = {} 
 known_names = {} 
 
-# --- ОГРОМНЫЙ СПИСОК ФРАЗ ДЛЯ ПОХВАЛЫ ---
 PRAISE_PHRASES = [
-    # Классика и мотивация
     "Красота! 🚀 Так держать!", "Огонь! 🔥 Продолжай в том же духе!", 
     "Ты сегодня просто космос! 🌟", "Отличный темп! 💪 Не сбавляй обороты!",
     "Вау, это отличный результат! 🎯", "Ты в ударе! ⚡️", 
     "Супер! Каждый чек — это твоя победа! 🏆", "Мощно! 📈",
     "Вот это по-нашему! 🔥", "Звезда! ✨", "Умничка! ❤️",
     "Класс! Так и надо! 👏", "Бомбический результат! 💥",
-    
-    # С юмором
     "Ого, да ты машина! 🤖💨", "Касса плачет от восторга! 💸", 
     "СБП сегодня твой лучший друг! 🤝", "Еще один в копилку! 🐷",
     "Ты быстрее, чем Wi-Fi в магазине! 📶", "Прямо в яблочко! 🎯",
     "Продажи идут, план выполняется! 📊", "Это был красивый ход! ♟️",
     "Ты как звезда на подиуме продаж! 🌟", "Не остановить! 🛑🚫",
-    
-    # Короткие и энергичные
     "Мощь! 💥", "Огонь! 🔥", "Топ! 👑", "Лучший! 🥇", 
     "Так! 🚀", "Есть! ✅", "Принято! 🤝", "Красава! 😎",
     "Плюс в карму! 🌿", "Идем дальше! ➡️", "Отлично! 👍", 
     "Великолепно! 💎", "Шикарно! ✨", "Восхитительно! 🤩"
 ]
 
-# --- СПИСОК ДЛЯ ТЕХ, КТО ЗАБЫЛ ---
 SAD_PHRASES = [
     "Не переживай, {name}! Мы верим в тебя, скинь, как сможешь 😉",
     "Бывает! {name}, ждем твой отчет чуть позже! 💙",
@@ -59,6 +52,9 @@ SAD_PHRASES = [
     "Ладно, {name}, прощаем в этот раз 😄 Ждем цифры!",
     "{name}, не грусти! Завтра будет новый день и новые чеки ☀️"
 ]
+
+# Предлоги, которые бот НЕ будет считать именем
+STOP_WORDS = ["у", "за", "для", "от", "до", "на", "в", "с", "по", "и", "а", "но", "я", "ты", "он", "она"]
 
 def get_today_str():
     return datetime.now().strftime("%Y-%m-%d")
@@ -175,18 +171,26 @@ async def handle_message(message: types.Message):
     target_name = None
     target_display_name = None
 
+    # 1. Ищем известные имена в тексте (кроме цифр)
     for known_key, known_display in known_names.items():
         if re.search(rf'\b{known_key}\b', text.lower()):
             target_name = known_key
             target_display_name = known_display
             break
 
+    # 2. Если имя не найдено, пытаемся вытащить его из текста
     if not target_name:
-        if words[0] and not words[0].isdigit():
-            target_name = words[0].lower()
-            target_display_name = words[0].capitalize()
-            known_names[target_name] = target_display_name 
+        # Берем слова без цифр
+        clean_words = [w for w in words if not w.isdigit()]
+        if clean_words:
+            # Берем ПЕРВОЕ слово, если оно не предлог и не стоп-слово
+            first_word = clean_words[0].lower()
+            if first_word not in STOP_WORDS:
+                target_name = first_word
+                target_display_name = clean_words[0].capitalize()
+                known_names[target_name] = target_display_name 
 
+    # 3. Если имени нет вообще (просто "15" или "У 2"), берем отправителя
     if not target_name:
         target_name = sender_id
         target_display_name = sender_name
@@ -200,9 +204,9 @@ async def handle_message(message: types.Message):
     
     daily_data[today][target_name]["checks"] += num
     
-    # Живой ответ (выбирается случайно из 40+ фраз)
-    praise = random.choice(PRAISE_PHRASES)
-    await message.reply(f"Принято, {target_display_name}! {num} чеков. {praise}")
+    # Убираем лишнее "Принято" из фразы, если оно там есть, и формируем ответ
+    praise = random.choice(PRAISE_PHRASES).replace("Принято! ", "").replace("Принято!", "")
+    await message.reply(f"{target_display_name}, принято! {num} чеков. {praise.strip()}")
 
 async def main():
     scheduler = AsyncIOScheduler()
