@@ -21,11 +21,9 @@ bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
 daily_data = {} 
-# Теперь храним: known_names = {"дима": {"id": "12345", "display": "Дима"}}
 known_names = {} 
 daily_goal = {"target": 0, "set_by": "auto"} 
 
-# --- ФРАЗЫ ---
 PRAISE_PHRASES = [
     "Красота! 🚀 Так держать!", "Огонь! 🔥 Продолжай в том же духе!", 
     "Ты сегодня просто космос! 🌟", "Отличный темп! 💪 Не сбавляй обороты!",
@@ -109,7 +107,6 @@ async def generate_report(period="day", top_only=False):
     total_cash = 0
     
     lines = [header]
-    # Теперь data — это словарь ID или имен, у которых есть display_name
     sorted_data = sorted(data.items(), key=lambda item: item[1]["checks"], reverse=True)
     
     if top_only:
@@ -228,11 +225,9 @@ async def handle_message(message: types.Message):
             today_data = daily_data.get(today, {})
             
             user_checks = 0
-            # Ищем по ID отправителя
             if sender_id in today_data:
                 user_checks = today_data[sender_id]["checks"]
             else:
-                # Если нет по ID, ищем по имени
                 for key, info in today_data.items():
                     if info["display_name"].lower() == sender_name.lower():
                         user_checks += info["checks"]
@@ -295,6 +290,15 @@ async def handle_message(message: types.Message):
         await message.reply(phrase)
         return
 
+    # НОВАЯ ПРОВЕРКА: Если есть знак % или слово "процент", пропускаем!
+    if "%" in text or "процент" in text.lower():
+        # Бот видит проценты, но не считает их чеками
+        try:
+            await message.react([ReactionTypeEmoji(emoji="👍")]) # Ставит лайк
+        except Exception:
+            pass
+        return
+
     match = re.search(r'(\d+)\s*(сбп|нал|наличные|чеков)?', text.lower())
     if not match:
         return 
@@ -309,39 +313,51 @@ async def handle_message(message: types.Message):
     target_id = None
     target_display_name = None
 
-    # 1. Если отправитель — известный нам, и он не назвал другого имени, пишем на него
-    # Ищем известное имя в тексте
     for known_key, data in known_names.items():
         if re.search(rf'\b{known_key}\b', text.lower()):
             target_id = data["id"]
             target_display_name = data["display"]
             break
 
-    # 2. Если не нашли известное имя, ищем имя после предлога (У, за, для)
     if not target_id:
         match_prep = re.search(r'(?:у|за|для|от|до)\s+([а-яёa-z]+)', text.lower())
         if match_prep:
             pot_name = match_prep.group(1)
             if pot_name not in STOP_WORDS:
-                target_id = pot_name # Временно используем имя как ID
-                target_display_name = pot_name.capitalize()
-                known_names[pot_name] = {"id": pot_name, "display": target_display_name}
+                found_in_db = False
+                for k, v in known_names.items():
+                    if k in pot_name or pot_name in k:
+                        target_id = v["id"]
+                        target_display_name = v["display"]
+                        found_in_db = True
+                        break
+                
+                if not found_in_db:
+                    target_id = pot_name
+                    target_display_name = pot_name.capitalize()
+                    known_names[pot_name] = {"id": pot_name, "display": target_display_name}
 
-    # 3. Если не нашли, берем первое слово (если это не стоп-слово и не цифра)
     if not target_id:
         clean_words = [w for w in words if not w.isdigit()]
         if clean_words:
             first_word = clean_words[0].lower()
             if first_word not in STOP_WORDS:
-                target_id = first_word
-                target_display_name = clean_words[0].capitalize()
-                known_names[first_word] = {"id": first_word, "display": target_display_name}
+                found_in_db = False
+                for k, v in known_names.items():
+                    if k in first_word or first_word in k:
+                        target_id = v["id"]
+                        target_display_name = v["display"]
+                        found_in_db = True
+                        break
+                
+                if not found_in_db:
+                    target_id = first_word
+                    target_display_name = clean_words[0].capitalize()
+                    known_names[first_word] = {"id": first_word, "display": target_display_name}
 
-    # 4. Если никого не нашли — пишем на отправителя
     if not target_id:
         target_id = sender_id
         target_display_name = sender_name
-        # Привязываем ID отправителя к его имени в базе
         name_key = sender_name.lower()
         if name_key not in known_names:
             known_names[name_key] = {"id": sender_id, "display": sender_name}
