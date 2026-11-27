@@ -12,7 +12,7 @@ from aiogram.types import ReactionTypeEmoji
 
 # --- НАСТРОЙКИ ---
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
-CHAT_ID = -1001234567890  # Позже поменяем на ID твоей группы
+CHAT_ID = -1001234567890  
 MAX_PLAN = 80             
 # ----------------
 
@@ -21,6 +21,7 @@ bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
 daily_data = {} 
+# Теперь храним: known_names = {"дима": {"id": "12345", "display": "Дима"}}
 known_names = {} 
 daily_goal = {"target": 0, "set_by": "auto"} 
 
@@ -56,11 +57,10 @@ SAD_PHRASES = [
     "{name}, не грусти! Завтра будет новый день и новые чеки ☀️"
 ]
 
-# Расширяем стоп-слова
 STOP_WORDS = ["у", "за", "для", "от", "до", "на", "в", "с", "по", "и", "а", "но", 
               "я", "ты", "он", "она", "супер", "круто", "молодец", "тупой", 
               "бот", "дурак", "сделал", "сделала", "сдал", "сдала", "сбп", "чеков", 
-              "нал", "наличные", "показатель", "процент", "итог", "итоги"]
+              "нал", "наличные", "показатель", "процент", "итог", "итоги", "мой", "мне"]
 
 def get_today_str():
     return datetime.now().strftime("%Y-%m-%d")
@@ -109,6 +109,7 @@ async def generate_report(period="day", top_only=False):
     total_cash = 0
     
     lines = [header]
+    # Теперь data — это словарь ID или имен, у которых есть display_name
     sorted_data = sorted(data.items(), key=lambda item: item[1]["checks"], reverse=True)
     
     if top_only:
@@ -227,9 +228,14 @@ async def handle_message(message: types.Message):
             today_data = daily_data.get(today, {})
             
             user_checks = 0
-            for key, info in today_data.items():
-                if key == sender_id or info["display_name"].lower() == sender_name.lower():
-                    user_checks += info["checks"]
+            # Ищем по ID отправителя
+            if sender_id in today_data:
+                user_checks = today_data[sender_id]["checks"]
+            else:
+                # Если нет по ID, ищем по имени
+                for key, info in today_data.items():
+                    if info["display_name"].lower() == sender_name.lower():
+                        user_checks += info["checks"]
             
             if user_checks == 0:
                 await message.reply(f"{sender_name}, у тебя пока нет чеков за сегодня. Самое время начать! 🚀")
@@ -300,54 +306,59 @@ async def handle_message(message: types.Message):
         await message.reply(f"Ого, {sender_name}, это похоже на опечатку! Точно {num} чеков? 😅 Я пока не буду это записывать, проверь цифру.")
         return
     
-    target_name = None
+    target_id = None
     target_display_name = None
 
-    # 1. Поиск известных имен
-    for known_key, known_display in known_names.items():
+    # 1. Если отправитель — известный нам, и он не назвал другого имени, пишем на него
+    # Ищем известное имя в тексте
+    for known_key, data in known_names.items():
         if re.search(rf'\b{known_key}\b', text.lower()):
-            target_name = known_key
-            target_display_name = known_display
+            target_id = data["id"]
+            target_display_name = data["display"]
             break
 
-    # 2. Если не нашли, ищем имя после предлога (У, за, для)
-    if not target_name:
+    # 2. Если не нашли известное имя, ищем имя после предлога (У, за, для)
+    if not target_id:
         match_prep = re.search(r'(?:у|за|для|от|до)\s+([а-яёa-z]+)', text.lower())
         if match_prep:
             pot_name = match_prep.group(1)
             if pot_name not in STOP_WORDS:
-                target_name = pot_name
+                target_id = pot_name # Временно используем имя как ID
                 target_display_name = pot_name.capitalize()
-                known_names[target_name] = target_display_name
+                known_names[pot_name] = {"id": pot_name, "display": target_display_name}
 
-    # 3. Если все еще нет, берем первое слово (если это не стоп-слово и не цифра)
-    if not target_name:
+    # 3. Если не нашли, берем первое слово (если это не стоп-слово и не цифра)
+    if not target_id:
         clean_words = [w for w in words if not w.isdigit()]
         if clean_words:
             first_word = clean_words[0].lower()
             if first_word not in STOP_WORDS:
-                target_name = first_word
+                target_id = first_word
                 target_display_name = clean_words[0].capitalize()
-                known_names[target_name] = target_display_name 
+                known_names[first_word] = {"id": first_word, "display": target_display_name}
 
     # 4. Если никого не нашли — пишем на отправителя
-    if not target_name:
-        target_name = sender_id
+    if not target_id:
+        target_id = sender_id
         target_display_name = sender_name
+        # Привязываем ID отправителя к его имени в базе
+        name_key = sender_name.lower()
+        if name_key not in known_names:
+            known_names[name_key] = {"id": sender_id, "display": sender_name}
 
     today = get_today_str()
     if today not in daily_data:
         daily_data[today] = {}
     
-    if target_name not in daily_data[today]:
-        daily_data[today][target_name] = {"display_name": target_display_name, "checks": 0, "sbp": 0, "cash": 0}
+    if target_id not in daily_data[today]:
+        daily_data[today][target_id] = {"display_name": target_display_name, "checks": 0, "sbp": 0, "cash": 0}
     
-    daily_data[today][target_name]["checks"] += num
+    daily_data[today][target_id]["checks"] += num
     
     if check_type in ["сбп"]:
-        daily_data[today][target_name]["sbp"] = daily_data[today][target_name].get("sbp", 0) + num
+        daily_data[today][target_id]["sbp"] = daily_data[today][target_id].get("sbp", 0) + num
     elif check_type in ["нал", "наличные"]:
-        daily_data[today][target_name]["cash"] = daily_data[today][target_name].get("cash", 0) + num
+        daily_data[today][target_id]["cash"] = daily_data[today][target_id].get("cash", 0) + num
     
     if daily_goal["target"] > 0:
         new_total = get_total_today()
