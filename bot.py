@@ -11,8 +11,8 @@ from aiogram import F
 from aiogram.types import ReactionTypeEmoji
 
 # --- НАСТРОЙКИ ---
-BOT_TOKEN = "9123340142:AAEyrJqWgRgwQyrSeGvTs79QyJ6f9N-oPrQ"
-CHAT_ID = -1001234567890  # Пока оставляем так, поменяем на Шаге 4.6
+import os
+BOT_TOKEN = os.environ.get("BOT_TOKEN")
 # ----------------
 
 logging.basicConfig(level=logging.INFO)
