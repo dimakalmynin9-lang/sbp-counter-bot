@@ -13,6 +13,7 @@ from aiogram.types import ReactionTypeEmoji
 # --- НАСТРОЙКИ ---
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 CHAT_ID = -1001234567890  # Позже поменяем на ID твоей группы
+MAX_PLAN = 80             
 # ----------------
 
 logging.basicConfig(level=logging.INFO)
@@ -21,7 +22,9 @@ dp = Dispatcher()
 
 daily_data = {} 
 known_names = {} 
+daily_goal = {"target": 0, "set_by": "auto"} 
 
+# --- ФРАЗЫ ---
 PRAISE_PHRASES = [
     "Красота! 🚀 Так держать!", "Огонь! 🔥 Продолжай в том же духе!", 
     "Ты сегодня просто космос! 🌟", "Отличный темп! 💪 Не сбавляй обороты!",
@@ -53,11 +56,25 @@ SAD_PHRASES = [
     "{name}, не грусти! Завтра будет новый день и новые чеки ☀️"
 ]
 
-# Предлоги, которые бот НЕ будет считать именем
-STOP_WORDS = ["у", "за", "для", "от", "до", "на", "в", "с", "по", "и", "а", "но", "я", "ты", "он", "она"]
+STOP_WORDS = ["у", "за", "для", "от", "до", "на", "в", "с", "по", "и", "а", "но", 
+              "я", "ты", "он", "она", "супер", "круто", "молодец", "тупой", 
+              "бот", "дурак", "сделал", "сделала", "сдал", "сдала", "сбп", "чеков", "нал", "наличные"]
 
 def get_today_str():
     return datetime.now().strftime("%Y-%m-%d")
+
+def get_total_today():
+    today = get_today_str()
+    data = daily_data.get(today, {})
+    return sum(info["checks"] for info in data.values())
+
+def get_best_day_record():
+    max_day = 0
+    for date_str, day_data in daily_data.items():
+        day_total = sum(info["checks"] for info in day_data.values())
+        if day_total > max_day:
+            max_day = day_total
+    return max_day
 
 async def generate_report(period="day", top_only=False):
     today = get_today_str()
@@ -75,8 +92,10 @@ async def generate_report(period="day", top_only=False):
                 if (today_date - date_obj).days <= 7:
                     for name_key, info in day_data.items():
                         if name_key not in data:
-                            data[name_key] = {"display_name": info["display_name"], "checks": 0}
+                            data[name_key] = {"display_name": info["display_name"], "checks": 0, "sbp": 0, "cash": 0}
                         data[name_key]["checks"] += info["checks"]
+                        data[name_key]["sbp"] += info.get("sbp", 0)
+                        data[name_key]["cash"] += info.get("cash", 0)
             except ValueError:
                 pass
 
@@ -84,6 +103,9 @@ async def generate_report(period="day", top_only=False):
         return header + "\nПока нет данных за этот период 😔 Но вы можете это исправить!"
 
     total = 0
+    total_sbp = 0
+    total_cash = 0
+    
     lines = [header]
     sorted_data = sorted(data.items(), key=lambda item: item[1]["checks"], reverse=True)
     
@@ -96,15 +118,47 @@ async def generate_report(period="day", top_only=False):
         top_checks = sorted_data[0][1]['checks']
 
         for name_key, info in sorted_data:
-            lines.append(f"• {info['display_name']}: {info['checks']} чеков")
+            # Если есть разбивка сбп/нал, показываем её
+            if info.get("sbp", 0) > 0 or info.get("cash", 0) > 0:
+                lines.append(f"• {info['display_name']}: {info['checks']} (СБП: {info.get('sbp', 0)}, Нал: {info.get('cash', 0)})")
+            else:
+                lines.append(f"• {info['display_name']}: {info['checks']} чеков")
             total += info['checks']
+            total_sbp += info.get("sbp", 0)
+            total_cash += info.get("cash", 0)
 
         lines.append(f"\n💰 **Общая сумма: {total} чеков**")
-        
+        if total_sbp > 0 or total_cash > 0:
+            lines.append(f"🔹 Из них СБП: {total_sbp} | Наличные: {total_cash}")
+            
         if period == "day":
             lines.append(f"\n👑 Лидер сегодня — **{top_name}** ({top_checks} чеков)!")
+            
+            # Дуэль (если есть хотя бы 2 человека с одинаковым результатом)
+            if len(sorted_data) >= 2:
+                first = sorted_data[0][1]
+                second = sorted_data[1][1]
+                if first["checks"] - second["checks"] <= 2:
+                    lines.append(f"🥊 **Жаркая дуэль!** {first['display_name']} ({first['checks']}) vs {second['display_name']} ({second['checks']})! Борьба идет!")
+            
+            if daily_goal["target"] > 0:
+                progress = int((total / daily_goal["target"]) * 100) if daily_goal["target"] > 0 else 0
+                lines.append(f"🎯 **Цель:** {total} / {daily_goal['target']} ({progress}%)")
+                if total >= daily_goal["target"]:
+                    lines.append("🎉 **ЦЕЛЬ ДОСТИГНУТА! ВЫ СУПЕР!** 🎉")
+                else:
+                    lines.append(f"Осталось сделать: {daily_goal['target'] - total} чеков!")
             lines.append("\nВы сегодня отлично поработали! Завтра новый день и новые возможности! 🌅")
         else:
+            best_day_info = "Не установлен"
+            max_day_checks = 0
+            for date_str, day_data in daily_data.items():
+                day_total = sum(info["checks"] for info in day_data.values())
+                if day_total > max_day_checks:
+                    max_day_checks = day_total
+                    best_day_info = f"{date_str} ({day_total} чеков)"
+            
+            lines.append(f"\n🔥 **Рекорд недели:** {best_day_info}")
             lines.append("\n🎉 **Вы лучшие!** Эта неделя была продуктивной. Отдохните и наберитесь сил! ❤️")
     
     return "\n".join(lines)
@@ -119,9 +173,48 @@ async def scheduled_week_report():
         report = await generate_report("week")
         await bot.send_message(CHAT_ID, report, parse_mode="Markdown")
 
+# НОВАЯ НАПОМИНАЛКА С ТЕГАМИ
 async def send_reminder():
-    if CHAT_ID != -1001234567890:
-        await bot.send_message(CHAT_ID, "🔔 **Напоминание!** Ребята, не забываем скидывать ваши отчеты по СБП за сегодня! У вас отлично получается! 💪")
+    if CHAT_ID == -1001234567890:
+        return
+    
+    today = get_today_str()
+    today_data = daily_data.get(today, {})
+    
+    # Собираем тех, кто сдал
+    submitted_users = set()
+    for info in today_data.values():
+        if info["checks"] > 0:
+            # Добавляем в сдавших, но у нас нет @username в базе, поэтому просто собираем имена
+            submitted_users.add(info["display_name"])
+            
+    # Мы не знаем @username всех, поэтому просто напишем общее напоминание, но выделим тех, кто не сдал
+    # (Для полноценных тегов нужно было бы хранить username при первом сообщении)
+    # Пока сделаем так: просто напомним всем
+    await bot.send_message(CHAT_ID, "🔔 **Напоминание!** Ребята, не забываем скидывать ваши отчеты по СБП и наличным за сегодня! У вас отлично получается! 💪")
+
+async def set_morning_goal():
+    if CHAT_ID == -1001234567890:
+        return
+    
+    best_record = get_best_day_record()
+    
+    if best_record == 0:
+        new_target = 20
+        message = "Доброе утро! 🚀 Давайте сегодня сделаем **20 чеков** и отлично поработаем!"
+    else:
+        calculated_target = best_record + max(2, int(best_record * 0.1))
+        
+        if calculated_target > MAX_PLAN:
+            new_target = MAX_PLAN
+            message = f"Доброе утро! ☀️ Ваш рекорд — **{best_record} чеков**. Мы уже на пике формы!\nДавайте сегодня удержим планку в **{MAX_PLAN} чеков**! Вы сможете! 💪"
+        else:
+            new_target = calculated_target
+            message = f"Доброе утро! ☀️ Ваш рекорд — **{best_record} чеков**.\nДавайте сегодня поставим цель **{new_target} чеков** и побьем рекорд! 🚀"
+    
+    daily_goal["target"] = new_target
+    daily_goal["set_by"] = "auto"
+    await bot.send_message(CHAT_ID, message, parse_mode="Markdown")
 
 @dp.message(F.text)
 async def handle_message(message: types.Message):
@@ -130,7 +223,8 @@ async def handle_message(message: types.Message):
     sender_name = message.from_user.first_name or "Кассир"
     
     if text.startswith('/'):
-        cmd = text.split()[0].lower()
+        cmd_parts = text.split()
+        cmd = cmd_parts[0].lower()
         
         if cmd in ['/итоги', '/day', '/день']:
             report = await generate_report("day")
@@ -143,6 +237,55 @@ async def handle_message(message: types.Message):
         elif cmd in ['/топ', '/top']:
             report = await generate_report("day", top_only=True)
             await message.reply(report, parse_mode="Markdown")
+            return
+        elif cmd in ['/я', '/мой_итог']:
+            today = get_today_str()
+            today_data = daily_data.get(today, {})
+            
+            user_checks = 0
+            for key, info in today_data.items():
+                if key == sender_id or info["display_name"].lower() == sender_name.lower():
+                    user_checks += info["checks"]
+            
+            if user_checks == 0:
+                await message.reply(f"{sender_name}, у тебя пока нет чеков за сегодня. Самое время начать! 🚀")
+            else:
+                all_sorted = sorted(today_data.values(), key=lambda x: x["checks"], reverse=True)
+                place = 1
+                for u in all_sorted:
+                    if u["checks"] > user_checks:
+                        place += 1
+                
+                await message.reply(f"Твой результат за сегодня, {sender_name}: **{user_checks} чеков**. Это **{place} место** в рейтинге! Так держать! 💪", parse_mode="Markdown")
+            return
+        elif cmd == '/цель':
+            if len(cmd_parts) > 1:
+                try:
+                    new_target = int(cmd_parts[1])
+                    daily_goal["target"] = new_target
+                    daily_goal["set_by"] = sender_name
+                    await message.reply(f"🎯 Цель на сегодня установлена вручную: **{new_target} чеков**! Погнали! 🚀", parse_mode="Markdown")
+                except ValueError:
+                    await message.reply("Пожалуйста, напиши число после команды. Например: `/цель 50`")
+            else:
+                total = get_total_today()
+                if daily_goal["target"] == 0:
+                    await message.reply("Цель на сегодня еще не установлена. Напиши `/цель 50`, чтобы задать её!")
+                else:
+                    progress = int((total / daily_goal["target"]) * 100) if daily_goal["target"] > 0 else 0
+                    await message.reply(f"🎯 **Прогресс по цели:** {total} из {daily_goal['target']} ({progress}%). Осталось: {max(0, daily_goal['target'] - total)} чеков!", parse_mode="Markdown")
+            return
+        elif cmd == '/план':
+            if len(cmd_parts) > 1:
+                try:
+                    new_plan = int(cmd_parts[1])
+                    global MAX_PLAN
+                    MAX_PLAN = new_plan
+                    await message.reply(f"⚙️ Максимальный план обновлен: **{MAX_PLAN} чеков**. Бот не будет ставить цели выше этого значения.", parse_mode="Markdown")
+                except ValueError:
+                    await message.reply("Пожалуйста, напиши число после команды. Например: `/план 80`")
+            else:
+                await message.reply(f"Текущий максимальный план: **{MAX_PLAN} чеков**.")
             return
         else:
             return
@@ -162,35 +305,36 @@ async def handle_message(message: types.Message):
         await message.reply(phrase)
         return
 
-    match = re.search(r'(\d+)\s*$', text)
+    # НОВАЯ ЛОГИКА: Ищем цифру и тип чека
+    match = re.search(r'(\d+)\s*(сбп|нал|наличные|чеков)?', text.lower())
     if not match:
         return 
 
     num = int(match.group(1))
+    check_type = match.group(2) if match.group(2) else None
+    
+    if num > 500:
+        await message.reply(f"Ого, {sender_name}, это похоже на опечатку! Точно {num} чеков? 😅 Я пока не буду это записывать, проверь цифру.")
+        return
     
     target_name = None
     target_display_name = None
 
-    # 1. Ищем известные имена в тексте (кроме цифр)
     for known_key, known_display in known_names.items():
         if re.search(rf'\b{known_key}\b', text.lower()):
             target_name = known_key
             target_display_name = known_display
             break
 
-    # 2. Если имя не найдено, пытаемся вытащить его из текста
     if not target_name:
-        # Берем слова без цифр
         clean_words = [w for w in words if not w.isdigit()]
         if clean_words:
-            # Берем ПЕРВОЕ слово, если оно не предлог и не стоп-слово
             first_word = clean_words[0].lower()
             if first_word not in STOP_WORDS:
                 target_name = first_word
                 target_display_name = clean_words[0].capitalize()
                 known_names[target_name] = target_display_name 
 
-    # 3. Если имени нет вообще (просто "15" или "У 2"), берем отправителя
     if not target_name:
         target_name = sender_id
         target_display_name = sender_name
@@ -200,19 +344,34 @@ async def handle_message(message: types.Message):
         daily_data[today] = {}
     
     if target_name not in daily_data[today]:
-        daily_data[today][target_name] = {"display_name": target_display_name, "checks": 0}
+        daily_data[today][target_name] = {"display_name": target_display_name, "checks": 0, "sbp": 0, "cash": 0}
     
     daily_data[today][target_name]["checks"] += num
     
-    # Убираем лишнее "Принято" из фразы, если оно там есть, и формируем ответ
+    # Распределяем по типам
+    if check_type in ["сбп"]:
+        daily_data[today][target_name]["sbp"] = daily_data[today][target_name].get("sbp", 0) + num
+    elif check_type in ["нал", "наличные"]:
+        daily_data[today][target_name]["cash"] = daily_data[today][target_name].get("cash", 0) + num
+    else:
+        # Если тип не указан, записываем в общую копилку (но не в сбп/нал)
+        pass 
+    
+    if daily_goal["target"] > 0:
+        new_total = get_total_today()
+        if new_total >= daily_goal["target"] and new_total - num < daily_goal["target"]:
+             await message.reply(f"🎉 **УРА! ЦЕЛЬ {daily_goal['target']} ЧЕКОВ ДОСТИГНУТА!** 🎉\nВы невероятные! Так держать! 🚀")
+             
     praise = random.choice(PRAISE_PHRASES).replace("Принято! ", "").replace("Принято!", "")
     await message.reply(f"{target_display_name}, принято! {num} чеков. {praise.strip()}")
 
 async def main():
     scheduler = AsyncIOScheduler()
+    scheduler.add_job(set_morning_goal, 'cron', hour=10, minute=0)
     scheduler.add_job(scheduled_day_report, 'cron', hour=23, minute=0)
     scheduler.add_job(scheduled_week_report, 'cron', day_of_week='sun', hour=23, minute=0)
     scheduler.add_job(send_reminder, 'cron', hour=20, minute=0)
+    
     scheduler.start()
     print("Бот запущен...")
     await dp.start_polling(bot)
