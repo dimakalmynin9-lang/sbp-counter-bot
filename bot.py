@@ -12,8 +12,8 @@ from aiogram.types import ReactionTypeEmoji
 
 # --- НАСТРОЙКИ ---
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
-CHAT_ID = -1001234567890  
-MAX_PLAN = 80             
+CHAT_ID = -1001234567890  # Сюда впишем ID твоей группы
+MAX_PLAN = 80             # Максимальный план (потолок для авто-цели)
 # ----------------
 
 logging.basicConfig(level=logging.INFO)
@@ -21,9 +21,11 @@ bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
 daily_data = {} 
+# База имен: {"дима": {"id": "12345", "display": "Дима"}}
 known_names = {} 
 daily_goal = {"target": 0, "set_by": "auto"} 
 
+# --- ФРАЗЫ ДЛЯ ПОХВАЛЫ ---
 PRAISE_PHRASES = [
     "Красота! 🚀 Так держать!", "Огонь! 🔥 Продолжай в том же духе!", 
     "Ты сегодня просто космос! 🌟", "Отличный темп! 💪 Не сбавляй обороты!",
@@ -42,6 +44,7 @@ PRAISE_PHRASES = [
     "Великолепно! 💎", "Шикарно! ✨", "Восхитительно! 🤩"
 ]
 
+# --- ФРАЗЫ ДЛЯ ТЕХ, КТО ЗАБЫЛ ---
 SAD_PHRASES = [
     "Не переживай, {name}! Мы верим в тебя, скинь, как сможешь 😉",
     "Бывает! {name}, ждем твой отчет чуть позже! 💙",
@@ -55,6 +58,7 @@ SAD_PHRASES = [
     "{name}, не грусти! Завтра будет новый день и новые чеки ☀️"
 ]
 
+# Стоп-слова (предлоги и частые фразы, которые не являются именами)
 STOP_WORDS = ["у", "за", "для", "от", "до", "на", "в", "с", "по", "и", "а", "но", 
               "я", "ты", "он", "она", "супер", "круто", "молодец", "тупой", 
               "бот", "дурак", "сделал", "сделала", "сдал", "сдала", "сбп", "чеков", 
@@ -277,6 +281,7 @@ async def handle_message(message: types.Message):
 
     words = text.split()
     
+    # Игнорируем длинные сообщения (отчеты, сводки)
     if len(words) > 4:
         try:
             await message.react([ReactionTypeEmoji(emoji="🔥")])
@@ -284,17 +289,17 @@ async def handle_message(message: types.Message):
             pass
         return
 
+    # Реакция на "забыл" и т.д.
     bad_words = ["забыл", "забыла", "завтра", "позже", "привет", "как дела", "спасибо"]
     if any(word in text.lower() for word in bad_words):
         phrase = random.choice(SAD_PHRASES).format(name=sender_name)
         await message.reply(phrase)
         return
 
-    # НОВАЯ ПРОВЕРКА: Если есть знак % или слово "процент", пропускаем!
+    # ФИЛЬТР ПРОЦЕНТОВ (ОЧЕНЬ ВАЖНО!)
     if "%" in text or "процент" in text.lower():
-        # Бот видит проценты, но не считает их чеками
         try:
-            await message.react([ReactionTypeEmoji(emoji="👍")]) # Ставит лайк
+            await message.react([ReactionTypeEmoji(emoji="👍")]) 
         except Exception:
             pass
         return
@@ -313,12 +318,14 @@ async def handle_message(message: types.Message):
     target_id = None
     target_display_name = None
 
+    # 1. Ищем известное имя в тексте
     for known_key, data in known_names.items():
         if re.search(rf'\b{known_key}\b', text.lower()):
             target_id = data["id"]
             target_display_name = data["display"]
             break
 
+    # 2. Ищем имя после предлога (У, за, для)
     if not target_id:
         match_prep = re.search(r'(?:у|за|для|от|до)\s+([а-яёa-z]+)', text.lower())
         if match_prep:
@@ -337,6 +344,7 @@ async def handle_message(message: types.Message):
                     target_display_name = pot_name.capitalize()
                     known_names[pot_name] = {"id": pot_name, "display": target_display_name}
 
+    # 3. Берем первое слово (если это не стоп-слово и не цифра)
     if not target_id:
         clean_words = [w for w in words if not w.isdigit()]
         if clean_words:
@@ -344,7 +352,7 @@ async def handle_message(message: types.Message):
             if first_word not in STOP_WORDS:
                 found_in_db = False
                 for k, v in known_names.items():
-                    if k in first_word or first_word in k:
+                    if k in first_word or first_word in v["display"].lower():
                         target_id = v["id"]
                         target_display_name = v["display"]
                         found_in_db = True
@@ -355,6 +363,7 @@ async def handle_message(message: types.Message):
                     target_display_name = clean_words[0].capitalize()
                     known_names[first_word] = {"id": first_word, "display": target_display_name}
 
+    # 4. Если никого не нашли — пишем на отправителя
     if not target_id:
         target_id = sender_id
         target_display_name = sender_name
