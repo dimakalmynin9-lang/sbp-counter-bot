@@ -3,7 +3,7 @@ import re
 import random
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from aiogram import Bot, Dispatcher, types
 from aiogram.filters import Command
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -11,8 +11,8 @@ from aiogram import F
 from aiogram.types import ReactionTypeEmoji
 
 # --- НАСТРОЙКИ ---
-import os
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
+CHAT_ID = -1001234567890  # Позже поменяем на ID твоей группы
 # ----------------
 
 logging.basicConfig(level=logging.INFO)
@@ -22,16 +22,48 @@ dp = Dispatcher()
 daily_data = {} 
 known_names = {} 
 
+# --- ОГРОМНЫЙ СПИСОК ФРАЗ ДЛЯ ПОХВАЛЫ ---
 PRAISE_PHRASES = [
-    "Отличный темп! 🚀", "Ты сегодня звезда! 🌟", "Так держать! 💪", 
-    "Красавчик! 🔥", "Прогресс на лицо! 📈", "Супер, продолжаем! 🎉",
-    "Ты в ударе! ⚡️", "Еще чуть-чуть до цели! 🎯"
+    # Классика и мотивация
+    "Красота! 🚀 Так держать!", "Огонь! 🔥 Продолжай в том же духе!", 
+    "Ты сегодня просто космос! 🌟", "Отличный темп! 💪 Не сбавляй обороты!",
+    "Вау, это отличный результат! 🎯", "Ты в ударе! ⚡️", 
+    "Супер! Каждый чек — это твоя победа! 🏆", "Мощно! 📈",
+    "Вот это по-нашему! 🔥", "Звезда! ✨", "Умничка! ❤️",
+    "Класс! Так и надо! 👏", "Бомбический результат! 💥",
+    
+    # С юмором
+    "Ого, да ты машина! 🤖💨", "Касса плачет от восторга! 💸", 
+    "СБП сегодня твой лучший друг! 🤝", "Еще один в копилку! 🐷",
+    "Ты быстрее, чем Wi-Fi в магазине! 📶", "Прямо в яблочко! 🎯",
+    "Продажи идут, план выполняется! 📊", "Это был красивый ход! ♟️",
+    "Ты как звезда на подиуме продаж! 🌟", "Не остановить! 🛑🚫",
+    
+    # Короткие и энергичные
+    "Мощь! 💥", "Огонь! 🔥", "Топ! 👑", "Лучший! 🥇", 
+    "Так! 🚀", "Есть! ✅", "Принято! 🤝", "Красава! 😎",
+    "Плюс в карму! 🌿", "Идем дальше! ➡️", "Отлично! 👍", 
+    "Великолепно! 💎", "Шикарно! ✨", "Восхитительно! 🤩"
+]
+
+# --- СПИСОК ДЛЯ ТЕХ, КТО ЗАБЫЛ ---
+SAD_PHRASES = [
+    "Не переживай, {name}! Мы верим в тебя, скинь, как сможешь 😉",
+    "Бывает! {name}, ждем твой отчет чуть позже! 💙",
+    "{name}, не забудь, мы следим за твоим прогрессом! 👀",
+    "Окей, {name}, ждем тебя! Главное — не забудь до конца дня 🙌",
+    "Понимаю, {name}. Отдохни и возвращайся с силами! 💪",
+    "{name}, мы тебя ждем! Время еще есть ⏳",
+    "С кем не бывает, {name}! Главное — не пропусти финальный отчет 📝",
+    "{name}, твой рекорд ждет тебя! Не подведи 🏆",
+    "Ладно, {name}, прощаем в этот раз 😄 Ждем цифры!",
+    "{name}, не грусти! Завтра будет новый день и новые чеки ☀️"
 ]
 
 def get_today_str():
     return datetime.now().strftime("%Y-%m-%d")
 
-async def generate_report(period="day"):
+async def generate_report(period="day", top_only=False):
     today = get_today_str()
     data = {}
     
@@ -39,30 +71,45 @@ async def generate_report(period="day"):
         data = daily_data.get(today, {})
         header = f"📊 **ИТОГИ ДНЯ ({today})**\n"
     else:
-        header = "🏆 **ИТОГИ НЕДЕЛИ** 🏆\n"
+        header = "🏆 **ИТОГИ ЗА 7 ДНЕЙ** 🏆\n"
+        today_date = datetime.now().date()
         for date_str, day_data in daily_data.items():
-            for name_key, info in day_data.items():
-                if name_key not in data:
-                    data[name_key] = {"display_name": info["display_name"], "checks": 0}
-                data[name_key]["checks"] += info["checks"]
+            try:
+                date_obj = datetime.strptime(date_str, "%Y-%m-%d").date()
+                if (today_date - date_obj).days <= 7:
+                    for name_key, info in day_data.items():
+                        if name_key not in data:
+                            data[name_key] = {"display_name": info["display_name"], "checks": 0}
+                        data[name_key]["checks"] += info["checks"]
+            except ValueError:
+                pass
 
     if not data:
-        return header + "\nПока нет данных за этот период 😔"
+        return header + "\nПока нет данных за этот период 😔 Но вы можете это исправить!"
 
     total = 0
     lines = [header]
     sorted_data = sorted(data.items(), key=lambda item: item[1]["checks"], reverse=True)
     
-    for name_key, info in sorted_data:
-        lines.append(f"• {info['display_name']}: {info['checks']} чеков")
-        total += info['checks']
-
-    lines.append(f"\n💰 **Общая сумма: {total} чеков**")
-    
-    if period == "day":
-        lines.append("\nВы сегодня отлично поработали! Завтра новый день и новые возможности! 🌅")
+    if top_only:
+        lines.append("🏅 **Топ-3 кассира:**\n")
+        for i, (name_key, info) in enumerate(sorted_data[:3], 1):
+            lines.append(f"{i}. {info['display_name']} — {info['checks']} чеков")
     else:
-        lines.append("\n🎉 **Вы лучшие!** Эта неделя была продуктивной. Отдохните и наберитесь сил! ❤️")
+        top_name = sorted_data[0][1]['display_name']
+        top_checks = sorted_data[0][1]['checks']
+
+        for name_key, info in sorted_data:
+            lines.append(f"• {info['display_name']}: {info['checks']} чеков")
+            total += info['checks']
+
+        lines.append(f"\n💰 **Общая сумма: {total} чеков**")
+        
+        if period == "day":
+            lines.append(f"\n👑 Лидер сегодня — **{top_name}** ({top_checks} чеков)!")
+            lines.append("\nВы сегодня отлично поработали! Завтра новый день и новые возможности! 🌅")
+        else:
+            lines.append("\n🎉 **Вы лучшие!** Эта неделя была продуктивной. Отдохните и наберитесь сил! ❤️")
     
     return "\n".join(lines)
 
@@ -86,21 +133,37 @@ async def handle_message(message: types.Message):
     sender_id = str(message.from_user.id)
     sender_name = message.from_user.first_name or "Кассир"
     
-    if text.startswith('/') and text != '/итоги':
-        return
-    
+    if text.startswith('/'):
+        cmd = text.split()[0].lower()
+        
+        if cmd in ['/итоги', '/day', '/день']:
+            report = await generate_report("day")
+            await message.reply(report, parse_mode="Markdown")
+            return
+        elif cmd in ['/неделя', '/week']:
+            report = await generate_report("week")
+            await message.reply(report, parse_mode="Markdown")
+            return
+        elif cmd in ['/топ', '/top']:
+            report = await generate_report("day", top_only=True)
+            await message.reply(report, parse_mode="Markdown")
+            return
+        else:
+            return
+
     words = text.split()
     
     if len(words) > 4:
         try:
             await message.react([ReactionTypeEmoji(emoji="🔥")])
-        except Exception as e:
-            logging.error(f"Не удалось поставить реакцию: {e}")
+        except Exception:
+            pass
         return
 
     bad_words = ["забыл", "забыла", "завтра", "позже", "привет", "как дела", "спасибо"]
     if any(word in text.lower() for word in bad_words):
-        await message.reply(f"Не переживай, {sender_name}! Мы тебя ждем, скинь, как сможешь 😉")
+        phrase = random.choice(SAD_PHRASES).format(name=sender_name)
+        await message.reply(phrase)
         return
 
     match = re.search(r'(\d+)\s*$', text)
@@ -137,13 +200,9 @@ async def handle_message(message: types.Message):
     
     daily_data[today][target_name]["checks"] += num
     
+    # Живой ответ (выбирается случайно из 40+ фраз)
     praise = random.choice(PRAISE_PHRASES)
-    await message.reply(f"Принято! {target_display_name}: {num} чеков. {praise}")
-
-@dp.message(Command("итоги"))
-async def cmd_report(message: types.Message):
-    report = await generate_report("day")
-    await message.reply(report, parse_mode="Markdown")
+    await message.reply(f"Принято, {target_display_name}! {num} чеков. {praise}")
 
 async def main():
     scheduler = AsyncIOScheduler()
