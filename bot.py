@@ -56,9 +56,11 @@ SAD_PHRASES = [
     "{name}, не грусти! Завтра будет новый день и новые чеки ☀️"
 ]
 
+# Расширяем стоп-слова
 STOP_WORDS = ["у", "за", "для", "от", "до", "на", "в", "с", "по", "и", "а", "но", 
               "я", "ты", "он", "она", "супер", "круто", "молодец", "тупой", 
-              "бот", "дурак", "сделал", "сделала", "сдал", "сдала", "сбп", "чеков", "нал", "наличные"]
+              "бот", "дурак", "сделал", "сделала", "сдал", "сдала", "сбп", "чеков", 
+              "нал", "наличные", "показатель", "процент", "итог", "итоги"]
 
 def get_today_str():
     return datetime.now().strftime("%Y-%m-%d")
@@ -118,7 +120,6 @@ async def generate_report(period="day", top_only=False):
         top_checks = sorted_data[0][1]['checks']
 
         for name_key, info in sorted_data:
-            # Если есть разбивка сбп/нал, показываем её
             if info.get("sbp", 0) > 0 or info.get("cash", 0) > 0:
                 lines.append(f"• {info['display_name']}: {info['checks']} (СБП: {info.get('sbp', 0)}, Нал: {info.get('cash', 0)})")
             else:
@@ -134,7 +135,6 @@ async def generate_report(period="day", top_only=False):
         if period == "day":
             lines.append(f"\n👑 Лидер сегодня — **{top_name}** ({top_checks} чеков)!")
             
-            # Дуэль (если есть хотя бы 2 человека с одинаковым результатом)
             if len(sorted_data) >= 2:
                 first = sorted_data[0][1]
                 second = sorted_data[1][1]
@@ -173,25 +173,9 @@ async def scheduled_week_report():
         report = await generate_report("week")
         await bot.send_message(CHAT_ID, report, parse_mode="Markdown")
 
-# НОВАЯ НАПОМИНАЛКА С ТЕГАМИ
 async def send_reminder():
-    if CHAT_ID == -1001234567890:
-        return
-    
-    today = get_today_str()
-    today_data = daily_data.get(today, {})
-    
-    # Собираем тех, кто сдал
-    submitted_users = set()
-    for info in today_data.values():
-        if info["checks"] > 0:
-            # Добавляем в сдавших, но у нас нет @username в базе, поэтому просто собираем имена
-            submitted_users.add(info["display_name"])
-            
-    # Мы не знаем @username всех, поэтому просто напишем общее напоминание, но выделим тех, кто не сдал
-    # (Для полноценных тегов нужно было бы хранить username при первом сообщении)
-    # Пока сделаем так: просто напомним всем
-    await bot.send_message(CHAT_ID, "🔔 **Напоминание!** Ребята, не забываем скидывать ваши отчеты по СБП и наличным за сегодня! У вас отлично получается! 💪")
+    if CHAT_ID != -1001234567890:
+        await bot.send_message(CHAT_ID, "🔔 **Напоминание!** Ребята, не забываем скидывать ваши отчеты по СБП и наличным за сегодня! У вас отлично получается! 💪")
 
 async def set_morning_goal():
     if CHAT_ID == -1001234567890:
@@ -305,7 +289,6 @@ async def handle_message(message: types.Message):
         await message.reply(phrase)
         return
 
-    # НОВАЯ ЛОГИКА: Ищем цифру и тип чека
     match = re.search(r'(\d+)\s*(сбп|нал|наличные|чеков)?', text.lower())
     if not match:
         return 
@@ -320,12 +303,24 @@ async def handle_message(message: types.Message):
     target_name = None
     target_display_name = None
 
+    # 1. Поиск известных имен
     for known_key, known_display in known_names.items():
         if re.search(rf'\b{known_key}\b', text.lower()):
             target_name = known_key
             target_display_name = known_display
             break
 
+    # 2. Если не нашли, ищем имя после предлога (У, за, для)
+    if not target_name:
+        match_prep = re.search(r'(?:у|за|для|от|до)\s+([а-яёa-z]+)', text.lower())
+        if match_prep:
+            pot_name = match_prep.group(1)
+            if pot_name not in STOP_WORDS:
+                target_name = pot_name
+                target_display_name = pot_name.capitalize()
+                known_names[target_name] = target_display_name
+
+    # 3. Если все еще нет, берем первое слово (если это не стоп-слово и не цифра)
     if not target_name:
         clean_words = [w for w in words if not w.isdigit()]
         if clean_words:
@@ -335,6 +330,7 @@ async def handle_message(message: types.Message):
                 target_display_name = clean_words[0].capitalize()
                 known_names[target_name] = target_display_name 
 
+    # 4. Если никого не нашли — пишем на отправителя
     if not target_name:
         target_name = sender_id
         target_display_name = sender_name
@@ -348,14 +344,10 @@ async def handle_message(message: types.Message):
     
     daily_data[today][target_name]["checks"] += num
     
-    # Распределяем по типам
     if check_type in ["сбп"]:
         daily_data[today][target_name]["sbp"] = daily_data[today][target_name].get("sbp", 0) + num
     elif check_type in ["нал", "наличные"]:
         daily_data[today][target_name]["cash"] = daily_data[today][target_name].get("cash", 0) + num
-    else:
-        # Если тип не указан, записываем в общую копилку (но не в сбп/нал)
-        pass 
     
     if daily_goal["target"] > 0:
         new_total = get_total_today()
