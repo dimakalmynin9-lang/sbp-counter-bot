@@ -30,10 +30,10 @@ dp = Dispatcher()
 daily_data = {} 
 known_names = {} 
 daily_goal = {"target": 0, "set_by": "auto", "is_auto_month": False} 
-
 daily_total_checks = {} 
 waiting_for_total = set() 
 
+# --- ФРАЗЫ С ЭМОДЗИ В СТИЛЕ ТЁТИ ЗИНЫ ---
 PRAISE_PHRASES = [
     "Ох, милок, прям как пирожки с полки разлетаются! 🥟🫖", 
     "Молодец! С таким темпом мы всю колбасу раскупим! 🥓🥖",
@@ -115,9 +115,17 @@ STOP_WORDS = ["у", "за", "для", "от", "до", "на", "в", "с", "по"
 def get_today_str():
     return datetime.now().strftime("%Y-%m-%d")
 
+def get_yesterday_str():
+    return (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+
 def get_total_today():
     today = get_today_str()
     data = daily_data.get(today, {})
+    return sum(info["checks"] for info in data.values())
+
+def get_total_yesterday():
+    yest = get_yesterday_str()
+    data = daily_data.get(yest, {})
     return sum(info["checks"] for info in data.values())
 
 def get_best_day_record():
@@ -133,15 +141,29 @@ def get_daily_target_for_today():
     weekday = today.weekday() 
     
     if weekday <= 3: 
-        target = WEEKDAY_BASE
+        base_target = WEEKDAY_BASE
     elif weekday == 4: 
-        target = int(WEEKDAY_BASE * COEF_FRIDAY)
+        base_target = int(WEEKDAY_BASE * COEF_FRIDAY)
     elif weekday == 5: 
-        target = int(WEEKDAY_BASE * COEF_SATURDAY)
+        base_target = int(WEEKDAY_BASE * COEF_SATURDAY)
     else: 
-        target = int(WEEKDAY_BASE * COEF_SUNDAY)
+        base_target = int(WEEKDAY_BASE * COEF_SUNDAY)
     
-    return target
+    yesterday_total = get_total_yesterday()
+    if yesterday_total > 0: 
+        yesterday_target = base_target 
+        
+        diff = yesterday_target - yesterday_total
+        if diff > 0:
+            final_target = base_target + diff
+        elif diff < 0:
+            final_target = max(10, base_target + diff)
+        else:
+            final_target = base_target
+    else:
+        final_target = base_target
+        
+    return final_target
 
 async def generate_report(period="day", top_only=False):
     today = get_today_str()
@@ -277,7 +299,7 @@ async def set_morning_goal(chat_id=None):
 
     if daily_goal["is_auto_month"] or daily_goal["target"] == 0:
         new_target = get_daily_target_for_today()
-        message = f"{greeting}Сегодня по плану нужно сделать **{new_target} чеков**. Давайте справимся! 💪🥟"
+        message = f"{greeting}Сегодня по плану нужно сделать **{new_target} чеков** (с учетом вчерашнего дня). Давайте справимся! 💪🥟"
         daily_goal["target"] = new_target
         daily_goal["set_by"] = "auto"
     else:
@@ -312,7 +334,7 @@ async def handle_message(message: types.Message):
                 daily_goal["is_auto_month"] = True
                 target_today = get_daily_target_for_today()
                 daily_goal["target"] = target_today
-                await message.reply(f"📅 Отлично! Новый план на месяц установлен: **{MONTHLY_PLAN} чеков**. 🥨\nСегодня по плану нужно сделать: **{target_today} чеков**!", parse_mode="Markdown")
+                await message.reply(f"📅 Отлично! Новый план на месяц установлен: **{MONTHLY_PLAN} чеков**. 🥨\nСегодня по плану (с учетом вчера) нужно сделать: **{target_today} чеков**!", parse_mode="Markdown")
             else:
                 await message.reply("Пожалуйста, укажи число. Например: `/новая_цель_210`")
             return
@@ -450,14 +472,13 @@ async def handle_message(message: types.Message):
             daily_goal["is_auto_month"] = True
             target = get_daily_target_for_today()
             daily_goal["target"] = target
-            await message.reply(f"📅 Включен режим месячного плана (всего {MONTHLY_PLAN} чеков).\nСегодня (по коэффициентам) нужно сделать: **{target} чеков**! 🥨", parse_mode="Markdown")
+            await message.reply(f"📅 Включен режим месячного плана (всего {MONTHLY_PLAN} чеков).\nСегодня (с учетом вчера) нужно сделать: **{target} чеков**! 🥨", parse_mode="Markdown")
             return
         else:
             return
 
     words = text.split()
     
-    # ЛОГИКА ДЛЯ ВВОДА ОБЩЕГО ЧИСЛА ЧЕКОВ (МЕНЕДЖЕР)
     if text.lower().startswith(("всего", "итого", "общие", "общее")):
         match_total = re.search(r'(\d+)', text)
         if match_total:
@@ -580,11 +601,4 @@ async def main():
     scheduler.add_job(scheduled_week_report, 'cron', day_of_week='sun', hour=23, minute=0)
     scheduler.add_job(send_reminder, 'cron', hour=20, minute=0)
     scheduler.add_job(ask_for_monthly_plan, 'cron', day=1, hour=9, minute=0)
-    scheduler.add_job(send_total_checks_reminder, 'cron', hour=22, minute=5)
-    
-    scheduler.start()
-    print("Бот запущен...")
-    await dp.start_polling(bot)
-
-if __name__ == "__main__":
-    asyncio.run(main())
+    scheduler.add_job(send_total_checks_reminder, 'cron', hour=
