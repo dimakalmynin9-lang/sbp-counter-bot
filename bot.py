@@ -601,4 +601,11 @@ async def main():
     scheduler.add_job(scheduled_week_report, 'cron', day_of_week='sun', hour=23, minute=0)
     scheduler.add_job(send_reminder, 'cron', hour=20, minute=0)
     scheduler.add_job(ask_for_monthly_plan, 'cron', day=1, hour=9, minute=0)
-    scheduler.add_job(send_total_checks_reminder, 'cron', hour=
+    scheduler.add_job(send_total_checks_reminder, 'cron', hour=22, minute=5)
+    
+    scheduler.start()
+    print("Бот запущен...")
+    await dp.start_polling(bot)
+
+if __name__ == "__main__":
+    asyncio.run(main())
