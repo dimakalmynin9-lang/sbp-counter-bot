@@ -12,57 +12,87 @@ from aiogram.types import ReactionTypeEmoji
 
 # --- НАСТРОЙКИ ---
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
-CHAT_ID = -1001234567890  # Сюда впишем ID твоей группы
-MAX_PLAN = 80             # Максимальный план (потолок для авто-цели)
-# ----------------
+CHAT_ID = -1001234567890  
+MAX_PLAN = 80             
+
+# --- НАСТРОЙКИ МЕСЯЧНОГО ПЛАНА ---
+MONTHLY_PLAN = 210         
+WEEKDAY_BASE = 20          
+COEF_FRIDAY = 1.25         
+COEF_SATURDAY = 2.0        
+COEF_SUNDAY = 1.5          
+# ----------------------------------
 
 logging.basicConfig(level=logging.INFO)
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher()
 
 daily_data = {} 
-# База имен: {"дима": {"id": "12345", "display": "Дима"}}
 known_names = {} 
-daily_goal = {"target": 0, "set_by": "auto"} 
+daily_goal = {"target": 0, "set_by": "auto", "is_auto_month": False} 
 
-# --- ФРАЗЫ ДЛЯ ПОХВАЛЫ ---
+# --- ЮМОРИСТИЧНЫЕ ФРАЗЫ ОТ ТЁТИ ЗИНЫ (ПОХВАЛА) ---
 PRAISE_PHRASES = [
-    "Красота! 🚀 Так держать!", "Огонь! 🔥 Продолжай в том же духе!", 
-    "Ты сегодня просто космос! 🌟", "Отличный темп! 💪 Не сбавляй обороты!",
-    "Вау, это отличный результат! 🎯", "Ты в ударе! ⚡️", 
-    "Супер! Каждый чек — это твоя победа! 🏆", "Мощно! 📈",
-    "Вот это по-нашему! 🔥", "Звезда! ✨", "Умничка! ❤️",
-    "Класс! Так и надо! 👏", "Бомбический результат! 💥",
-    "Ого, да ты машина! 🤖💨", "Касса плачет от восторга! 💸", 
-    "СБП сегодня твой лучший друг! 🤝", "Еще один в копилку! 🐷",
-    "Ты быстрее, чем Wi-Fi в магазине! 📶", "Прямо в яблочко! 🎯",
-    "Продажи идут, план выполняется! 📊", "Это был красивый ход! ♟️",
-    "Ты как звезда на подиуме продаж! 🌟", "Не остановить! 🛑🚫",
+    "Ох, милок, прям как пирожки с полки разлетаются! 🥟", 
+    "Молодец! С таким темпом мы всю колбасу раскупим! 🥓",
+    "Слышь, а не хочешь ли премию? Я замолвлю словечко! 🍬",
+    "Ну всё, ты сегодня главный по кассе! 🎩",
+    "Так, где мои очки? Такой результат нужно записать в тетрадочку! 👓",
+    "Зина довольна! А Зина плохого не посоветует! 💐",
+    "Ох, батюшки, да ты машина! 🤖", 
+    "Вот это по-нашему, по-советски! ⭐",
+    "Прям как в лучшие годы! 🙌",
+    "Не подвела советская закалка! 💪",
+    "Зина тебя запомнила, будешь в передовиках! 📈",
+    "Так, кто там у нас в очереди за счастьем? 😄",
+    "Доска почета уже плачет от твоего результата! 🥇",
+    "Да тебе памятник при жизни ставить надо! 🗿",
+    "Так держать, и не вздумай сдаваться! 🌟",
+    "Ну куда ты так разогнался, у меня ж сердце! ❤️‍🔥",
+    "Касса плачет от восторга! 💸",
+    "СБП сегодня твой лучший друг! 🤝",
+    "Еще один в копилку! 🐷",
+    "Ты быстрее, чем Wi-Fi в магазине! 📶",
+    "Прямо в яблочко! 🎯",
+    "Это был красивый ход! ♟️",
+    "Ты как звезда на подиуме продаж! 🌟",
+    "Не остановить! 🛑🚫",
+    "Зина в шоке (в хорошем смысле)! 🤯",
+    "Ты сделал мой день! А я думала, что он уже удался! ☀️",
+    "Так, а ты точно кассир? Может, ты супергерой под прикрытием? 🦸‍♂️",
     "Мощь! 💥", "Огонь! 🔥", "Топ! 👑", "Лучший! 🥇", 
     "Так! 🚀", "Есть! ✅", "Принято! 🤝", "Красава! 😎",
     "Плюс в карму! 🌿", "Идем дальше! ➡️", "Отлично! 👍", 
-    "Великолепно! 💎", "Шикарно! ✨", "Восхитительно! 🤩"
+    "Великолепно! 💎", "Шикарно! ✨", "Восхитительно! 🤩",
+    "Ох, уважила! 💯", "Ну, всё, ты в дамках! 👑",
+    "Умничка! ❤️", "Звезда! ✨", "Класс! Так и надо! 👏"
 ]
 
-# --- ФРАЗЫ ДЛЯ ТЕХ, КТО ЗАБЫЛ ---
+# --- СЛОВА ПОДДЕРЖКИ ДЛЯ ТЕХ, КТО ЗАБЫЛ ---
 SAD_PHRASES = [
-    "Не переживай, {name}! Мы верим в тебя, скинь, как сможешь 😉",
-    "Бывает! {name}, ждем твой отчет чуть позже! 💙",
+    "Не переживай, {name}! Зина все понимает. Скинь, как сможешь 😉",
+    "Бывает, {name}! Главное, что не забыл, где магазин находится! 💙",
     "{name}, не забудь, мы следим за твоим прогрессом! 👀",
     "Окей, {name}, ждем тебя! Главное — не забудь до конца дня 🙌",
-    "Понимаю, {name}. Отдохни и возвращайся с силами! 💪",
-    "{name}, мы тебя ждем! Время еще есть ⏳",
+    "Понимаю, {name}. Отдохни, попей чайку с баранками и возвращайся! 🍵",
+    "{name}, мы тебя ждем! Время еще есть, но оно бежит ⏳",
     "С кем не бывает, {name}! Главное — не пропусти финальный отчет 📝",
-    "{name}, твой рекорд ждет тебя! Не подведи 🏆",
+    "{name}, твой рекорд ждет тебя! Не подведи Зину! 🏆",
     "Ладно, {name}, прощаем в этот раз 😄 Ждем цифры!",
-    "{name}, не грусти! Завтра будет новый день и новые чеки ☀️"
+    "{name}, не грусти! Завтра будет новый день и новые чеки ☀️",
+    "{name}, ты где? Мы уже волнуемся! Скинь отчет, не томи! 💐",
+    "Зина все видит, {name}! И она ждет твой отчет! 🕵️‍♀️",
+    "{name}, нутычо как маленький! Давай, жми цифры! 🚀",
+    "На тебя вся надежда, {name}! Не подведи команду! 🙏",
+    "{name}, без тебя сегодняшний отчет неполный! Ждем! ❤️"
 ]
 
-# Стоп-слова (предлоги и частые фразы, которые не являются именами)
 STOP_WORDS = ["у", "за", "для", "от", "до", "на", "в", "с", "по", "и", "а", "но", 
-              "я", "ты", "он", "она", "супер", "круто", "молодец", "тупой", 
-              "бот", "дурак", "сделал", "сделала", "сдал", "сдала", "сбп", "чеков", 
-              "нал", "наличные", "показатель", "процент", "итог", "итоги", "мой", "мне"]
+              "я", "ты", "он", "она", "оно", "мы", "вы", "они",
+              "супер", "круто", "молодец", "тупой", "бот", "дурак", 
+              "сделал", "сделала", "сдал", "сдала", "сбп", "чеков", "чек",
+              "показатель", "процент", "итог", "итоги", 
+              "мой", "мне", "тебе", "его", "ее", "нас", "вас", "себя", "яб"]
 
 def get_today_str():
     return datetime.now().strftime("%Y-%m-%d")
@@ -80,6 +110,21 @@ def get_best_day_record():
             max_day = day_total
     return max_day
 
+def get_daily_target_for_today():
+    today = datetime.now()
+    weekday = today.weekday() 
+    
+    if weekday <= 3: 
+        target = WEEKDAY_BASE
+    elif weekday == 4: 
+        target = int(WEEKDAY_BASE * COEF_FRIDAY)
+    elif weekday == 5: 
+        target = int(WEEKDAY_BASE * COEF_SATURDAY)
+    else: 
+        target = int(WEEKDAY_BASE * COEF_SUNDAY)
+    
+    return target
+
 async def generate_report(period="day", top_only=False):
     today = get_today_str()
     data = {}
@@ -96,10 +141,8 @@ async def generate_report(period="day", top_only=False):
                 if (today_date - date_obj).days <= 7:
                     for name_key, info in day_data.items():
                         if name_key not in data:
-                            data[name_key] = {"display_name": info["display_name"], "checks": 0, "sbp": 0, "cash": 0}
+                            data[name_key] = {"display_name": info["display_name"], "checks": 0}
                         data[name_key]["checks"] += info["checks"]
-                        data[name_key]["sbp"] += info.get("sbp", 0)
-                        data[name_key]["cash"] += info.get("cash", 0)
             except ValueError:
                 pass
 
@@ -107,9 +150,6 @@ async def generate_report(period="day", top_only=False):
         return header + "\nПока нет данных за этот период 😔 Но вы можете это исправить!"
 
     total = 0
-    total_sbp = 0
-    total_cash = 0
-    
     lines = [header]
     sorted_data = sorted(data.items(), key=lambda item: item[1]["checks"], reverse=True)
     
@@ -122,17 +162,10 @@ async def generate_report(period="day", top_only=False):
         top_checks = sorted_data[0][1]['checks']
 
         for name_key, info in sorted_data:
-            if info.get("sbp", 0) > 0 or info.get("cash", 0) > 0:
-                lines.append(f"• {info['display_name']}: {info['checks']} (СБП: {info.get('sbp', 0)}, Нал: {info.get('cash', 0)})")
-            else:
-                lines.append(f"• {info['display_name']}: {info['checks']} чеков")
+            lines.append(f"• {info['display_name']}: {info['checks']} чеков")
             total += info['checks']
-            total_sbp += info.get("sbp", 0)
-            total_cash += info.get("cash", 0)
 
         lines.append(f"\n💰 **Общая сумма: {total} чеков**")
-        if total_sbp > 0 or total_cash > 0:
-            lines.append(f"🔹 Из них СБП: {total_sbp} | Наличные: {total_cash}")
             
         if period == "day":
             lines.append(f"\n👑 Лидер сегодня — **{top_name}** ({top_checks} чеков)!")
@@ -161,7 +194,15 @@ async def generate_report(period="day", top_only=False):
                     best_day_info = f"{date_str} ({day_total} чеков)"
             
             lines.append(f"\n🔥 **Рекорд недели:** {best_day_info}")
-            lines.append("\n🎉 **Вы лучшие!** Эта неделя была продуктивной. Отдохните и наберитесь сил! ❤️")
+            
+            weekly_outros = [
+                "\n🎉 **Вы лучшие!** Эта неделя была продуктивной. Отдохните и наберитесь сил! ❤️",
+                "\n🍵 **Ну что, орлы, отбой!** Неделя закрыта. Зина вами гордится! Отдыхайте! 🌸",
+                "\n🏆 **Пора на покой!** Вы отлично потрудились. Завтра — новый день, новые чеки! ☀️",
+                "\n👏 **Зина довольна!** Всем спасибо за работу. Отдыхайте, мои хорошие! 💐",
+                "\n🎯 **Отличный результат!** Неделя была жаркой. Восстанавливайте силы, и до встречи в понедельник! 🚀"
+            ]
+            lines.append(random.choice(weekly_outros))
     
     return "\n".join(lines)
 
@@ -177,29 +218,38 @@ async def scheduled_week_report():
 
 async def send_reminder():
     if CHAT_ID != -1001234567890:
-        await bot.send_message(CHAT_ID, "🔔 **Напоминание!** Ребята, не забываем скидывать ваши отчеты по СБП и наличным за сегодня! У вас отлично получается! 💪")
+        return
+    
+    reminder_phrases = [
+        "🔔 **Напоминание!** Тётя Зина не дремлет! Скидывайте ваши отчеты по СБП за сегодня! У вас отлично получается! 💪",
+        "🔔 **Эй, кассиры!** Зина тут подумала... А вы отчеты по СБП-то сдали? Не томите старушку! 📝",
+        "🔔 **Вечерний обход!** Тётя Зина проверяет отчеты СБП. У кого пусто — быстренько исправляемся! 👀",
+        "🔔 **Напоминалка от Зины:** Не забудьте скинуть циферки по СБП за смену! А то Зина расстроится 😉",
+        "🔔 **Внимание!** До конца дня осталось не так много времени. Скидываем отчеты по СБП, не подводим команду! 🙌"
+    ]
+    await bot.send_message(CHAT_ID, random.choice(reminder_phrases))
 
 async def set_morning_goal():
     if CHAT_ID == -1001234567890:
         return
     
-    best_record = get_best_day_record()
-    
-    if best_record == 0:
-        new_target = 20
-        message = "Доброе утро! 🚀 Давайте сегодня сделаем **20 чеков** и отлично поработаем!"
+    morning_phrases = [
+        "Доброе утро, соколики! ☀️ Тётя Зина уже на посту. ",
+        "Всем привет! ☕ Тётя Зина чай допила, можно и поработать. ",
+        "Ох, утро добрым не бывает, но с вами — точно будет! 🌅 ",
+        "Просыпаемся, красавцы! Зина уже давно не спит. ⏰ ",
+        "Здравствуйте, мои хорошие! 🌸 Ну что, покорим сегодня новые вершины? "
+    ]
+    greeting = random.choice(morning_phrases)
+
+    if daily_goal["is_auto_month"] or daily_goal["target"] == 0:
+        new_target = get_daily_target_for_today()
+        message = f"{greeting}Сегодня по плану нужно сделать **{new_target} чеков**. Давайте справимся! 💪"
+        daily_goal["target"] = new_target
+        daily_goal["set_by"] = "auto"
     else:
-        calculated_target = best_record + max(2, int(best_record * 0.1))
-        
-        if calculated_target > MAX_PLAN:
-            new_target = MAX_PLAN
-            message = f"Доброе утро! ☀️ Ваш рекорд — **{best_record} чеков**. Мы уже на пике формы!\nДавайте сегодня удержим планку в **{MAX_PLAN} чеков**! Вы сможете! 💪"
-        else:
-            new_target = calculated_target
-            message = f"Доброе утро! ☀️ Ваш рекорд — **{best_record} чеков**.\nДавайте сегодня поставим цель **{new_target} чеков** и побьем рекорд! 🚀"
+        message = f"{greeting}Напоминаю, что на сегодня установлена цель: **{daily_goal['target']} чеков**. Вперед! 🚀"
     
-    daily_goal["target"] = new_target
-    daily_goal["set_by"] = "auto"
     await bot.send_message(CHAT_ID, message, parse_mode="Markdown")
 
 @dp.message(F.text)
@@ -212,6 +262,66 @@ async def handle_message(message: types.Message):
         cmd_parts = text.split()
         cmd = cmd_parts[0].lower()
         
+        # --- ТЕСТОВЫЕ КОМАНДЫ ---
+        if cmd == '/тест_напоминание':
+            await send_reminder()
+            return
+        elif cmd == '/тест_утро':
+            await set_morning_goal()
+            return
+
+        if cmd in ['/удалить', '/delete']:
+            today = get_today_str()
+            if today not in daily_data:
+                await message.reply("За сегодня еще нет данных для удаления.")
+                return
+            
+            if len(cmd_parts) == 1:
+                if sender_id in daily_data[today]:
+                    del daily_data[today][sender_id]
+                    await message.reply(f"✅ Все твои чеки за сегодня удалены из базы.")
+                else:
+                    await message.reply("У тебя нет чеков за сегодня.")
+                return
+
+            target_name = cmd_parts[1].lower()
+            amount_to_remove = None
+            if len(cmd_parts) > 2:
+                try:
+                    amount_to_remove = int(cmd_parts[2])
+                except ValueError:
+                    pass
+
+            found_key = None
+            for key, info in daily_data[today].items():
+                if key == target_name or info["display_name"].lower() == target_name:
+                    found_key = key
+                    break
+            
+            if found_key:
+                if amount_to_remove:
+                    daily_data[today][found_key]["checks"] -= amount_to_remove
+                    if daily_data[today][found_key]["checks"] <= 0:
+                        del daily_data[today][found_key]
+                        await message.reply(f"✅ Из базы удален {target_name} (все чеки списаны).")
+                    else:
+                        await message.reply(f"✅ У {daily_data[today][found_key]['display_name']} списано {amount_to_remove} чеков. Осталось: {daily_data[today][found_key]['checks']}.")
+                else:
+                    del daily_data[today][found_key]
+                    await message.reply(f"✅ {target_name} полностью удален из отчета за сегодня.")
+            else:
+                await message.reply(f"Не нашел такого имени в отчете за сегодня.")
+            return
+
+        elif cmd in ['/сброс', '/reset']:
+            today = get_today_str()
+            if today in daily_data:
+                daily_data[today] = {}
+                await message.reply("🧹 **Статистика за сегодня полностью очищена!** Можно начинать заново.")
+            else:
+                await message.reply("Сегодня еще нет данных для сброса.")
+            return
+
         if cmd in ['/итоги', '/day', '/день']:
             report = await generate_report("day")
             await message.reply(report, parse_mode="Markdown")
@@ -253,6 +363,7 @@ async def handle_message(message: types.Message):
                     new_target = int(cmd_parts[1])
                     daily_goal["target"] = new_target
                     daily_goal["set_by"] = sender_name
+                    daily_goal["is_auto_month"] = False
                     await message.reply(f"🎯 Цель на сегодня установлена вручную: **{new_target} чеков**! Погнали! 🚀", parse_mode="Markdown")
                 except ValueError:
                     await message.reply("Пожалуйста, напиши число после команды. Например: `/цель 50`")
@@ -276,12 +387,17 @@ async def handle_message(message: types.Message):
             else:
                 await message.reply(f"Текущий максимальный план: **{MAX_PLAN} чеков**.")
             return
+        elif cmd == '/месяц':
+            daily_goal["is_auto_month"] = True
+            target = get_daily_target_for_today()
+            daily_goal["target"] = target
+            await message.reply(f"📅 Включен режим месячного плана (всего {MONTHLY_PLAN} чеков).\nСегодня (по коэффициентам) нужно сделать: **{target} чеков**!", parse_mode="Markdown")
+            return
         else:
             return
 
     words = text.split()
     
-    # Игнорируем длинные сообщения (отчеты, сводки)
     if len(words) > 4:
         try:
             await message.react([ReactionTypeEmoji(emoji="🔥")])
@@ -289,14 +405,12 @@ async def handle_message(message: types.Message):
             pass
         return
 
-    # Реакция на "забыл" и т.д.
     bad_words = ["забыл", "забыла", "завтра", "позже", "привет", "как дела", "спасибо"]
     if any(word in text.lower() for word in bad_words):
         phrase = random.choice(SAD_PHRASES).format(name=sender_name)
         await message.reply(phrase)
         return
 
-    # ФИЛЬТР ПРОЦЕНТОВ (ОЧЕНЬ ВАЖНО!)
     if "%" in text or "процент" in text.lower():
         try:
             await message.react([ReactionTypeEmoji(emoji="👍")]) 
@@ -304,12 +418,11 @@ async def handle_message(message: types.Message):
             pass
         return
 
-    match = re.search(r'(\d+)\s*(сбп|нал|наличные|чеков)?', text.lower())
+    match = re.search(r'(\d+)\s*(сбп|чеков)?', text.lower())
     if not match:
         return 
 
     num = int(match.group(1))
-    check_type = match.group(2) if match.group(2) else None
     
     if num > 500:
         await message.reply(f"Ого, {sender_name}, это похоже на опечатку! Точно {num} чеков? 😅 Я пока не буду это записывать, проверь цифру.")
@@ -318,19 +431,17 @@ async def handle_message(message: types.Message):
     target_id = None
     target_display_name = None
 
-    # 1. Ищем известное имя в тексте
     for known_key, data in known_names.items():
         if re.search(rf'\b{known_key}\b', text.lower()):
             target_id = data["id"]
             target_display_name = data["display"]
             break
 
-    # 2. Ищем имя после предлога (У, за, для)
     if not target_id:
         match_prep = re.search(r'(?:у|за|для|от|до)\s+([а-яёa-z]+)', text.lower())
         if match_prep:
             pot_name = match_prep.group(1)
-            if pot_name not in STOP_WORDS:
+            if pot_name not in STOP_WORDS and not pot_name.startswith("я"):
                 found_in_db = False
                 for k, v in known_names.items():
                     if k in pot_name or pot_name in k:
@@ -344,12 +455,11 @@ async def handle_message(message: types.Message):
                     target_display_name = pot_name.capitalize()
                     known_names[pot_name] = {"id": pot_name, "display": target_display_name}
 
-    # 3. Берем первое слово (если это не стоп-слово и не цифра)
     if not target_id:
         clean_words = [w for w in words if not w.isdigit()]
         if clean_words:
             first_word = clean_words[0].lower()
-            if first_word not in STOP_WORDS:
+            if first_word not in STOP_WORDS and not first_word.startswith("я"):
                 found_in_db = False
                 for k, v in known_names.items():
                     if k in first_word or first_word in v["display"].lower():
@@ -363,7 +473,6 @@ async def handle_message(message: types.Message):
                     target_display_name = clean_words[0].capitalize()
                     known_names[first_word] = {"id": first_word, "display": target_display_name}
 
-    # 4. Если никого не нашли — пишем на отправителя
     if not target_id:
         target_id = sender_id
         target_display_name = sender_name
@@ -376,14 +485,9 @@ async def handle_message(message: types.Message):
         daily_data[today] = {}
     
     if target_id not in daily_data[today]:
-        daily_data[today][target_id] = {"display_name": target_display_name, "checks": 0, "sbp": 0, "cash": 0}
+        daily_data[today][target_id] = {"display_name": target_display_name, "checks": 0}
     
     daily_data[today][target_id]["checks"] += num
-    
-    if check_type in ["сбп"]:
-        daily_data[today][target_id]["sbp"] = daily_data[today][target_id].get("sbp", 0) + num
-    elif check_type in ["нал", "наличные"]:
-        daily_data[today][target_id]["cash"] = daily_data[today][target_id].get("cash", 0) + num
     
     if daily_goal["target"] > 0:
         new_total = get_total_today()
