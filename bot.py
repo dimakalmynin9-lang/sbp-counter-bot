@@ -153,14 +153,16 @@ async def generate_report(period="day", top_only=False):
     else:
         header = "🏆 **ИТОГИ ЗА 7 ДНЕЙ** 🏆\n"
         today_date = datetime.now().date()
+        # Собираем данные за 7 дней, объединяя по display_name
         for date_str, day_data in daily_data.items():
             try:
                 date_obj = datetime.strptime(date_str, "%Y-%m-%d").date()
                 if (today_date - date_obj).days <= 7:
                     for name_key, info in day_data.items():
-                        if name_key not in data:
-                            data[name_key] = {"display_name": info["display_name"], "checks": 0}
-                        data[name_key]["checks"] += info["checks"]
+                        display = info["display_name"]
+                        if display not in data:
+                            data[display] = {"display_name": display, "checks": 0}
+                        data[display]["checks"] += info["checks"]
             except ValueError:
                 pass
 
@@ -169,6 +171,7 @@ async def generate_report(period="day", top_only=False):
 
     total = 0
     lines = [header]
+    # Сортируем по количеству чеков
     sorted_data = sorted(data.items(), key=lambda item: item[1]["checks"], reverse=True)
     
     if top_only:
