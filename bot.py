@@ -3,6 +3,7 @@ import re
 import random
 import logging
 import os
+import calendar
 from datetime import datetime, timedelta
 from aiogram import Bot, Dispatcher, types
 from aiogram.filters import Command
@@ -33,7 +34,6 @@ daily_goal = {"target": 0, "set_by": "auto", "is_auto_month": False}
 daily_total_checks = {} 
 waiting_for_total = set() 
 
-# --- ФРАЗЫ С ЭМОДЗИ В СТИЛЕ ТЁТИ ЗИНЫ ---
 PRAISE_PHRASES = [
     "Ох, милок, прям как пирожки с полки разлетаются! 🥟🫖", 
     "Молодец! С таким темпом мы всю колбасу раскупим! 🥓🥖",
@@ -128,6 +128,14 @@ def get_total_yesterday():
     data = daily_data.get(yest, {})
     return sum(info["checks"] for info in data.values())
 
+def get_total_month():
+    current_month = datetime.now().strftime("%Y-%m")
+    total = 0
+    for date_str, day_data in daily_data.items():
+        if date_str.startswith(current_month):
+            total += sum(info["checks"] for info in day_data.values())
+    return total
+
 def get_best_day_record():
     max_day = 0
     for date_str, day_data in daily_data.items():
@@ -216,6 +224,11 @@ async def generate_report(period="day", top_only=False):
 
         lines.append(f"\n💰 **Общая сумма СБП: {total} чеков**")
         
+        month_total = get_total_month()
+        if month_total > 0:
+            month_progress = int((month_total / MONTHLY_PLAN) * 100) if MONTHLY_PLAN > 0 else 0
+            lines.append(f"📅 **Итоги месяца:** {month_total} / {MONTHLY_PLAN} чеков ({month_progress}%)")
+
         if period == "day":
             day_total_checks = daily_total_checks.get(today, 0)
             if day_total_checks > 0:
@@ -263,6 +276,49 @@ async def generate_report(period="day", top_only=False):
             lines.append(random.choice(weekly_outros))
     
     return "\n".join(lines)
+
+async def month_end_report():
+    if CHAT_ID == -1001234567890: return
+    
+    month_total = get_total_month()
+    if month_total == 0:
+        return
+
+    month_progress = int((month_total / MONTHLY_PLAN) * 100) if MONTHLY_PLAN > 0 else 0
+    
+    month_data = {}
+    current_month = datetime.now().strftime("%Y-%m")
+    for date_str, day_data in daily_data.items():
+        if date_str.startswith(current_month):
+            for name_key, info in day_data.items():
+                display = info["display_name"]
+                if display not in month_data:
+                    month_data[display] = {"display_name": display, "checks": 0}
+                month_data[display]["checks"] += info["checks"]
+    
+    sorted_month = sorted(month_data.items(), key=lambda item: item[1]["checks"], reverse=True)
+    
+    lines = [f"📅 **ИТОГИ МЕСЯЦА ЗАКРЫТЫ!** 🥨\n"]
+    lines.append(f"Общая сумма СБП: **{month_total} чеков**")
+    lines.append(f"Выполнение плана ({MONTHLY_PLAN}): **{month_progress}%**\n")
+    
+    lines.append("🏆 **Рейтинг кассиров за месяц:**")
+    for i, (name_key, info) in enumerate(sorted_month, 1):
+        medal = ""
+        if i == 1: medal = "🥇 "
+        elif i == 2: medal = "🥈 "
+        elif i == 3: medal = "🥉 "
+        lines.append(f"{medal}{i}. {info['display_name']} — {info['checks']} чеков")
+    
+    if month_total >= MONTHLY_PLAN:
+        praise = "🎉 **ВЫ ПЕРЕВЫПОЛНИЛИ ПЛАН! ЗИНА ГОРДИТСЯ ВАМИ!** 🎉"
+    else:
+        praise = f"😔 **Немного не дотянули. Но в следующем месяце обязательно получится!**"
+        
+    lines.append(f"\n{praise}")
+    lines.append("\nОтдыхайте, мои хорошие! Завтра первый день нового месяца. Жду вас с новыми силами! 🌸🥟")
+    
+    await bot.send_message(CHAT_ID, "\n".join(lines), parse_mode="Markdown")
 
 async def scheduled_day_report():
     if CHAT_ID != -1001234567890:
@@ -347,6 +403,9 @@ async def handle_message(message: types.Message):
             return
         elif cmd in ['/test_total', '/тест_общее']:
             await send_total_checks_reminder(chat_id=message.chat.id)
+            return
+        elif cmd in ['/test_month', '/тест_месяц']:
+            await month_end_report()
             return
 
         if cmd in ['/удалить', '/delete']:
@@ -603,6 +662,13 @@ async def main():
     scheduler.add_job(ask_for_monthly_plan, 'cron', day=1, hour=9, minute=0)
     scheduler.add_job(send_total_checks_reminder, 'cron', hour=22, minute=5)
     
+    # Автоматический отчет в последний день месяца в 23:05
+    # (Если сегодня последний день месяца, запускаем)
+    today = datetime.now()
+    last_day = calendar.monthrange(today.year, today.month)[1]
+    if today.day == last_day:
+        scheduler.add_job(month_end_report, 'cron', hour=23, minute=5)
+
     scheduler.start()
     print("Бот запущен...")
     await dp.start_polling(bot)
