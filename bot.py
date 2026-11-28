@@ -31,7 +31,6 @@ daily_data = {}
 known_names = {} 
 daily_goal = {"target": 0, "set_by": "auto", "is_auto_month": False} 
 
-# --- ЮМОРИСТИЧНЫЕ ФРАЗЫ ОТ ТЁТИ ЗИНЫ (ПОХВАЛА) ---
 PRAISE_PHRASES = [
     "Ох, милок, прям как пирожки с полки разлетаются! 🥟", 
     "Молодец! С таким темпом мы всю колбасу раскупим! 🥓",
@@ -68,7 +67,6 @@ PRAISE_PHRASES = [
     "Умничка! ❤️", "Звезда! ✨", "Класс! Так и надо! 👏"
 ]
 
-# --- СЛОВА ПОДДЕРЖКИ ДЛЯ ТЕХ, КТО ЗАБЫЛ ---
 SAD_PHRASES = [
     "Не переживай, {name}! Зина все понимает. Скинь, как сможешь 😉",
     "Бывает, {name}! Главное, что не забыл, где магазин находится! 💙",
@@ -216,9 +214,10 @@ async def scheduled_week_report():
         report = await generate_report("week")
         await bot.send_message(CHAT_ID, report, parse_mode="Markdown")
 
-async def send_reminder():
-    if CHAT_ID != -1001234567890:
-        return
+# Изменено: функция принимает chat_id, чтобы работала и для теста, и для расписания
+async def send_reminder(chat_id=None):
+    target = chat_id if chat_id else CHAT_ID
+    if target == -1001234567890: return
     
     reminder_phrases = [
         "🔔 **Напоминание!** Тётя Зина не дремлет! Скидывайте ваши отчеты по СБП за сегодня! У вас отлично получается! 💪",
@@ -227,11 +226,11 @@ async def send_reminder():
         "🔔 **Напоминалка от Зины:** Не забудьте скинуть циферки по СБП за смену! А то Зина расстроится 😉",
         "🔔 **Внимание!** До конца дня осталось не так много времени. Скидываем отчеты по СБП, не подводим команду! 🙌"
     ]
-    await bot.send_message(CHAT_ID, random.choice(reminder_phrases))
+    await bot.send_message(target, random.choice(reminder_phrases))
 
-async def set_morning_goal():
-    if CHAT_ID == -1001234567890:
-        return
+async def set_morning_goal(chat_id=None):
+    target = chat_id if chat_id else CHAT_ID
+    if target == -1001234567890: return
     
     morning_phrases = [
         "Доброе утро, соколики! ☀️ Тётя Зина уже на посту. ",
@@ -250,7 +249,7 @@ async def set_morning_goal():
     else:
         message = f"{greeting}Напоминаю, что на сегодня установлена цель: **{daily_goal['target']} чеков**. Вперед! 🚀"
     
-    await bot.send_message(CHAT_ID, message, parse_mode="Markdown")
+    await bot.send_message(target, message, parse_mode="Markdown")
 
 @dp.message(F.text)
 async def handle_message(message: types.Message):
@@ -262,12 +261,12 @@ async def handle_message(message: types.Message):
         cmd_parts = text.split()
         cmd = cmd_parts[0].lower()
         
-        # --- ТЕСТОВЫЕ КОМАНДЫ ---
-        if cmd == '/тест_напоминание':
-            await send_reminder()
+        # --- ИСПРАВЛЕННЫЕ ТЕСТОВЫЕ КОМАНДЫ ---
+        if cmd in ['/тест_напоминание', '/test_reminder']:
+            await send_reminder(chat_id=message.chat.id)
             return
-        elif cmd == '/тест_утро':
-            await set_morning_goal()
+        elif cmd in ['/тест_утро', '/test_morning']:
+            await set_morning_goal(chat_id=message.chat.id)
             return
 
         if cmd in ['/удалить', '/delete']:
