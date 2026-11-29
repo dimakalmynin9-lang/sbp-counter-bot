@@ -10,10 +10,11 @@ from aiogram.filters import Command
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from aiogram import F
 from aiogram.types import ReactionTypeEmoji
+import pytz
 
 # --- НАСТРОЙКИ ---
-BOT_TOKEN = os.environ.get("BOT_TOKEN")
-CHAT_ID = -1001234567890  
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "ТОКЕН_БЕРЕТСЯ_ИЗ_ПЕРЕМЕННОЙ_ОКРУЖЕНИЯ")
+CHAT_ID = -1003870813955  # Твой ID чата
 MAX_PLAN = 80             
 
 # --- НАСТРОЙКИ МЕСЯЧНОГО ПЛАНА ---
@@ -32,7 +33,6 @@ daily_data = {}
 known_names = {} 
 daily_goal = {"target": 0, "set_by": "auto", "is_auto_month": False} 
 daily_total_checks = {} 
-waiting_for_total = set() 
 
 PRAISE_PHRASES = [
     "Ох, милок, прям как пирожки с полки разлетаются! 🥟🫖", 
@@ -89,19 +89,19 @@ SAD_PHRASES = [
 ]
 
 REMINDER_PHRASES = [
-    "🔔 **Напоминание!** Тётя Зина не дремлет! Скидывайте ваши отчеты по СБП за сегодня! У вас отлично получается! 💪🥟",
-    "🔔 **Эй, кассиры!** Зина тут подумала... А вы отчеты по СБП-то сдали? Не томите старушку! 📝☕",
-    "🔔 **Вечерний обход!** Тётя Зина проверяет отчеты СБП. У кого пусто — быстренько исправляемся! 👀🧹",
-    "🔔 **Напоминалка от Зины:** Не забудьте скинуть циферки по СБП за смену! А то Зина расстроится 😉🥨",
-    "🔔 **Внимание!** До конца дня осталось не так много времени. Скидываем отчеты по СБП, не подводим команду! 🙌⏰"
+    "🔔 Напоминание! Тётя Зина не дремлет! Скидывайте ваши отчеты по СБП за сегодня! У вас отлично получается! 💪🥟",
+    "🔔 Эй, кассиры! Зина тут подумала... А вы отчеты по СБП-то сдали? Не томите старушку! 📝☕",
+    "🔔 Вечерний обход! Тётя Зина проверяет отчеты СБП. У кого пусто — быстренько исправляемся! 👀🧹",
+    "🔔 Напоминалка от Зины: Не забудьте скинуть циферки по СБП за смену! А то Зина расстроится 😉🥨",
+    "🔔 Внимание! До конца дня осталось не так много времени. Скидываем отчеты по СБП, не подводим команду! 🙌⏰"
 ]
 
 TOTAL_CHECKS_REMINDERS = [
-    "🔔 **Менеджер, внимание!** 🥨 Не забудь скинуть общие итоги чеков (всех оплат) за сегодня через команду `Всего 150` (где 150 — твое число). Зина ждет для расчета процента СБП! 😉📊",
-    "🔔 **Уважаемый менеджер!** 🌸 Тётя Зина напоминает: пора скинуть общее количество чеков за день. Напиши `Всего 150` (или `Итого 150`), чтобы я посчитала процент СБП! 🙏🥨",
-    "🔔 **Менеджер, не подведи!** ☕ Где общие итоги чеков? Скинь цифру через `Всего 150`, иначе я не смогу посчитать процент СБП! 🕵️‍♀️📉",
-    "🔔 **Зина ждет!** 🥐 Менеджер, напиши `Всего 150` (где 150 — общее число чеков всех оплат), и я сразу рассчитаю процент СБП в итогах! 📈💐",
-    "🔔 **Напоминалочка для менеджера!** 🧹 Чтобы я посчитала процент СБП, скинь общие итоги чеков через `Всего 150`. Не томи Зину! 💪⏰"
+    "🔔 Менеджер, внимание! 🥨 Не забудь скинуть общие итоги чеков (всех оплат) за сегодня через команду `Всего 150` (где 150 — твое число). Зина ждет для расчета процента СБП! 😉📊",
+    "🔔 Уважаемый менеджер! 🌸 Тётя Зина напоминает: пора скинуть общее количество чеков за день. Напиши `Всего 150` (или `Итого 150`), чтобы я посчитала процент СБП! 🙏🥨",
+    "🔔 Менеджер, не подведи! ☕ Где общие итоги чеков? Скинь цифру через `Всего 150`, иначе я не смогу посчитать процент СБП! 🕵️‍♀️📉",
+    "🔔 Зина ждет! 🥐 Менеджер, напиши `Всего 150` (где 150 — общее число чеков всех оплат), и я сразу рассчитаю процент СБП в итогах! 📈💐",
+    "🔔 Напоминалочка для менеджера! 🧹 Чтобы я посчитала процент СБП, скинь общие итоги чеков через `Всего 150`. Не томи Зину! 💪⏰"
 ]
 
 STOP_WORDS = ["у", "за", "для", "от", "до", "на", "в", "с", "по", "и", "а", "но", 
@@ -113,10 +113,10 @@ STOP_WORDS = ["у", "за", "для", "от", "до", "на", "в", "с", "по"
               "всего", "итого", "общие", "общее"]
 
 def get_today_str():
-    return datetime.now().strftime("%Y-%m-%d")
+    return datetime.now(pytz.timezone("Asia/Krasnoyarsk")).strftime("%Y-%m-%d")
 
 def get_yesterday_str():
-    return (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+    return (datetime.now(pytz.timezone("Asia/Krasnoyarsk")) - timedelta(days=1)).strftime("%Y-%m-%d")
 
 def get_total_today():
     today = get_today_str()
@@ -129,23 +129,15 @@ def get_total_yesterday():
     return sum(info["checks"] for info in data.values())
 
 def get_total_month():
-    current_month = datetime.now().strftime("%Y-%m")
+    current_month = datetime.now(pytz.timezone("Asia/Krasnoyarsk")).strftime("%Y-%m")
     total = 0
     for date_str, day_data in daily_data.items():
         if date_str.startswith(current_month):
             total += sum(info["checks"] for info in day_data.values())
     return total
 
-def get_best_day_record():
-    max_day = 0
-    for date_str, day_data in daily_data.items():
-        day_total = sum(info["checks"] for info in day_data.values())
-        if day_total > max_day:
-            max_day = day_total
-    return max_day
-
 def get_daily_target_for_today():
-    today = datetime.now()
+    today = datetime.now(pytz.timezone("Asia/Krasnoyarsk"))
     weekday = today.weekday() 
     
     if weekday <= 3: 
@@ -171,7 +163,7 @@ def get_daily_target_for_today():
     else:
         final_target = base_target
         
-    return final_target
+    return min(MAX_PLAN, final_target)
 
 async def generate_report(period="day", top_only=False):
     today = get_today_str()
@@ -179,10 +171,10 @@ async def generate_report(period="day", top_only=False):
     
     if period == "day":
         data = daily_data.get(today, {})
-        header = f"📊 **ИТОГИ ДНЯ ({today})** 🥨\n"
+        header = f"📊 ИТОГИ ДНЯ ({today}) 🥨\n"
     else:
-        header = "🏆 **ИТОГИ ЗА 7 ДНЕЙ** 🏆\n"
-        today_date = datetime.now().date()
+        header = "🏆 ИТОГИ ЗА 7 ДНЕЙ 🏆\n"
+        today_date = datetime.now(pytz.timezone("Asia/Krasnoyarsk")).date()
         for date_str, day_data in daily_data.items():
             try:
                 date_obj = datetime.strptime(date_str, "%Y-%m-%d").date()
@@ -211,7 +203,7 @@ async def generate_report(period="day", top_only=False):
     sorted_data = sorted(data.items(), key=lambda item: item[1]["checks"], reverse=True)
     
     if top_only:
-        lines.append("🏅 **Топ-3 кассира:**\n")
+        lines.append("🏅 Топ-3 кассира:\n")
         for i, (name_key, info) in enumerate(sorted_data[:3], 1):
             lines.append(f"{i}. {info['display_name']} — {info['checks']} чеков")
     else:
@@ -222,36 +214,36 @@ async def generate_report(period="day", top_only=False):
             lines.append(f"• {info['display_name']}: {info['checks']} чеков")
             total += info['checks']
 
-        lines.append(f"\n💰 **Общая сумма СБП: {total} чеков**")
+        lines.append(f"\n💰 Общая сумма СБП: {total} чеков")
         
         month_total = get_total_month()
         if month_total > 0:
             month_progress = int((month_total / MONTHLY_PLAN) * 100) if MONTHLY_PLAN > 0 else 0
-            lines.append(f"📅 **Итоги месяца:** {month_total} / {MONTHLY_PLAN} чеков ({month_progress}%)")
+            lines.append(f"📅 Итоги месяца: {month_total} / {MONTHLY_PLAN} чеков ({month_progress}%)")
 
         if period == "day":
             day_total_checks = daily_total_checks.get(today, 0)
             if day_total_checks > 0:
                 percent = round((total / day_total_checks) * 100, 2)
-                lines.append(f"📈 **Общее кол-во чеков (все оплаты): {day_total_checks}**")
-                lines.append(f"🔹 **Процент СБП: {percent}%**")
+                lines.append(f"📈 Общее кол-во чеков (все оплаты): {day_total_checks}")
+                lines.append(f"🔹 Процент СБП: {percent}%")
             else:
-                lines.append("⚠️ **Общее кол-во чеков не введено. Процент СБП не рассчитан.**")
+                lines.append("⚠️ Общее кол-во чеков не введено. Процент СБП не рассчитан.")
 
         if period == "day":
-            lines.append(f"\n👑 Лидер сегодня — **{top_name}** ({top_checks} чеков)!")
+            lines.append(f"\n👑 Лидер сегодня — {top_name} ({top_checks} чеков)!")
             
             if len(sorted_data) >= 2:
                 first = sorted_data[0][1]
                 second = sorted_data[1][1]
                 if first["checks"] - second["checks"] <= 2:
-                    lines.append(f"🥊 **Жаркая дуэль!** {first['display_name']} ({first['checks']}) vs {second['display_name']} ({second['checks']})! Борьба идет!")
+                    lines.append(f"🥊 Жаркая дуэль! {first['display_name']} ({first['checks']}) vs {second['display_name']} ({second['checks']})! Борьба идет!")
             
             if daily_goal["target"] > 0:
                 progress = int((total / daily_goal["target"]) * 100) if daily_goal["target"] > 0 else 0
-                lines.append(f"🎯 **Цель:** {total} / {daily_goal['target']} ({progress}%)")
+                lines.append(f"🎯 Цель: {total} / {daily_goal['target']} ({progress}%)")
                 if total >= daily_goal["target"]:
-                    lines.append("🎉 **ЦЕЛЬ ДОСТИГНУТА! ВЫ СУПЕР!** 🎉🥳")
+                    lines.append("🎉 ЦЕЛЬ ДОСТИГНУТА! ВЫ СУПЕР! 🎉🥳")
                 else:
                     lines.append(f"Осталось сделать: {daily_goal['target'] - total} чеков!")
             lines.append("\nВы сегодня отлично поработали! Завтра новый день и новые возможности! 🌅🥨")
@@ -264,21 +256,21 @@ async def generate_report(period="day", top_only=False):
                     max_day_checks = day_total
                     best_day_info = f"{date_str} ({day_total} чеков)"
             
-            lines.append(f"\n🔥 **Рекорд недели:** {best_day_info}")
+            lines.append(f"\n🔥 Рекорд недели: {best_day_info}")
             
             weekly_outros = [
-                "\n🎉 **Вы лучшие!** Эта неделя была продуктивной. Отдохните и наберитесь сил! ❤️🍵",
-                "\n🍵 **Ну что, орлы, отбой!** Неделя закрыта. Зина вами гордится! Отдыхайте! 🌸🛋️",
-                "\n🏆 **Пора на покой!** Вы отлично потрудились. Завтра — новый день, новые чеки! ☀️🛌",
-                "\n👏 **Зина довольна!** Всем спасибо за работу. Отдыхайте, мои хорошие! 💐🥰",
-                "\n🎯 **Отличный результат!** Неделя была жаркой. Восстанавливайте силы, и до встречи в понедельник! 🚀🌸"
+                "\n🎉 Вы лучшие! Эта неделя была продуктивной. Отдохните и наберитесь сил! ❤️🍵",
+                "\n🍵 Ну что, орлы, отбой! Неделя закрыта. Зина вами гордится! Отдыхайте! 🌸🛋️",
+                "\n🏆 Пора на покой! Вы отлично потрудились. Завтра — новый день, новые чеки! ☀️🛌",
+                "\n👏 Зина довольна! Всем спасибо за работу. Отдыхайте, мои хорошие! 💐🥰",
+                "\n🎯 Отличный результат! Неделя была жаркой. Восстанавливайте силы, и до встречи в понедельник! 🚀🌸"
             ]
             lines.append(random.choice(weekly_outros))
     
     return "\n".join(lines)
 
 async def month_end_report():
-    if CHAT_ID == -1001234567890: return
+    if not CHAT_ID: return
     
     month_total = get_total_month()
     if month_total == 0:
@@ -287,7 +279,7 @@ async def month_end_report():
     month_progress = int((month_total / MONTHLY_PLAN) * 100) if MONTHLY_PLAN > 0 else 0
     
     month_data = {}
-    current_month = datetime.now().strftime("%Y-%m")
+    current_month = datetime.now(pytz.timezone("Asia/Krasnoyarsk")).strftime("%Y-%m")
     for date_str, day_data in daily_data.items():
         if date_str.startswith(current_month):
             for name_key, info in day_data.items():
@@ -298,11 +290,11 @@ async def month_end_report():
     
     sorted_month = sorted(month_data.items(), key=lambda item: item[1]["checks"], reverse=True)
     
-    lines = [f"📅 **ИТОГИ МЕСЯЦА ЗАКРЫТЫ!** 🥨\n"]
-    lines.append(f"Общая сумма СБП: **{month_total} чеков**")
-    lines.append(f"Выполнение плана ({MONTHLY_PLAN}): **{month_progress}%**\n")
+    lines = [f"📅 ИТОГИ МЕСЯЦА ЗАКРЫТЫ! 🥨\n"]
+    lines.append(f"Общая сумма СБП: {month_total} чеков")
+    lines.append(f"Выполнение плана ({MONTHLY_PLAN}): {month_progress}%\n")
     
-    lines.append("🏆 **Рейтинг кассиров за месяц:**")
+    lines.append("🏆 Рейтинг кассиров за месяц:")
     for i, (name_key, info) in enumerate(sorted_month, 1):
         medal = ""
         if i == 1: medal = "🥇 "
@@ -311,38 +303,38 @@ async def month_end_report():
         lines.append(f"{medal}{i}. {info['display_name']} — {info['checks']} чеков")
     
     if month_total >= MONTHLY_PLAN:
-        praise = "🎉 **ВЫ ПЕРЕВЫПОЛНИЛИ ПЛАН! ЗИНА ГОРДИТСЯ ВАМИ!** 🎉"
+        praise = "🎉 ВЫ ПЕРЕВЫПОЛНИЛИ ПЛАН! ЗИНА ГОРДИТСЯ ВАМИ! 🎉"
     else:
-        praise = f"😔 **Немного не дотянули. Но в следующем месяце обязательно получится!**"
+        praise = f"😔 Немного не дотянули. Но в следующем месяце обязательно получится!"
         
     lines.append(f"\n{praise}")
     lines.append("\nОтдыхайте, мои хорошие! Завтра первый день нового месяца. Жду вас с новыми силами! 🌸🥟")
     
-    await bot.send_message(CHAT_ID, "\n".join(lines), parse_mode="Markdown")
+    await bot.send_message(CHAT_ID, "\n".join(lines))
 
 async def scheduled_day_report():
-    if CHAT_ID != -1001234567890:
+    if CHAT_ID:
         report = await generate_report("day")
-        await bot.send_message(CHAT_ID, report, parse_mode="Markdown")
+        await bot.send_message(CHAT_ID, report)
 
 async def scheduled_week_report():
-    if CHAT_ID != -1001234567890:
+    if CHAT_ID:
         report = await generate_report("week")
-        await bot.send_message(CHAT_ID, report, parse_mode="Markdown")
+        await bot.send_message(CHAT_ID, report)
 
 async def send_reminder(chat_id=None):
     target = chat_id if chat_id else CHAT_ID
-    if target == -1001234567890: return
+    if not target: return
     await bot.send_message(target, random.choice(REMINDER_PHRASES))
 
 async def send_total_checks_reminder(chat_id=None):
     target = chat_id if chat_id else CHAT_ID
-    if target == -1001234567890: return
+    if not target: return
     await bot.send_message(target, random.choice(TOTAL_CHECKS_REMINDERS))
 
 async def set_morning_goal(chat_id=None):
     target = chat_id if chat_id else CHAT_ID
-    if target == -1001234567890: return
+    if not target: return
     
     morning_phrases = [
         "Доброе утро, соколики! ☀️🥨 Тётя Зина уже на посту. ",
@@ -355,17 +347,23 @@ async def set_morning_goal(chat_id=None):
 
     if daily_goal["is_auto_month"] or daily_goal["target"] == 0:
         new_target = get_daily_target_for_today()
-        message = f"{greeting}Сегодня по плану нужно сделать **{new_target} чеков** (с учетом вчерашнего дня). Давайте справимся! 💪🥟"
+        message = f"{greeting}Сегодня по плану нужно сделать {new_target} чеков (с учетом вчерашнего дня). Давайте справимся! 💪🥟"
         daily_goal["target"] = new_target
         daily_goal["set_by"] = "auto"
     else:
-        message = f"{greeting}Напоминаю, что на сегодня установлена цель: **{daily_goal['target']} чеков**. Вперед! 🚀🌸"
+        message = f"{greeting}Напоминаю, что на сегодня установлена цель: {daily_goal['target']} чеков. Вперед! 🚀🌸"
     
-    await bot.send_message(target, message, parse_mode="Markdown")
+    await bot.send_message(target, message)
 
 async def ask_for_monthly_plan():
-    if CHAT_ID == -1001234567890: return
-    await bot.send_message(CHAT_ID, "📅 **Доброе утро, любимые менеджеры!** 🥨 Начался новый месяц. Пора поставить новую цель!\nНапишите команду `/новая_цель_210` (где 210 — это общее количество чеков на месяц).", parse_mode="Markdown")
+    if not CHAT_ID: return
+    await bot.send_message(CHAT_ID, "📅 Доброе утро, любимые менеджеры! 🥨 Начался новый месяц. Пора поставить новую цель!\nНапишите команду `/новая_цель_210` (где 210 — это общее количество чеков на месяц).")
+
+async def check_month_end():
+    today = datetime.now(pytz.timezone("Asia/Krasnoyarsk"))
+    last_day = calendar.monthrange(today.year, today.month)[1]
+    if today.day == last_day:
+        await month_end_report()
 
 @dp.message(F.text)
 async def handle_message(message: types.Message):
@@ -390,7 +388,7 @@ async def handle_message(message: types.Message):
                 daily_goal["is_auto_month"] = True
                 target_today = get_daily_target_for_today()
                 daily_goal["target"] = target_today
-                await message.reply(f"📅 Отлично! Новый план на месяц установлен: **{MONTHLY_PLAN} чеков**. 🥨\nСегодня по плану (с учетом вчера) нужно сделать: **{target_today} чеков**!", parse_mode="Markdown")
+                await message.reply(f"📅 Отлично! Новый план на месяц установлен: {MONTHLY_PLAN} чеков. 🥨\nСегодня по плану (с учетом вчера) нужно сделать: {target_today} чеков!")
             else:
                 await message.reply("Пожалуйста, укажи число. Например: `/новая_цель_210`")
             return
@@ -457,22 +455,22 @@ async def handle_message(message: types.Message):
                 daily_data[today] = {}
                 if today in daily_total_checks:
                     del daily_total_checks[today]
-                await message.reply("🧹 **Статистика за сегодня полностью очищена!** Можно начинать заново. 🥨")
+                await message.reply("🧹 Статистика за сегодня полностью очищена! Можно начинать заново. 🥨")
             else:
                 await message.reply("Сегодня еще нет данных для сброса.")
             return
 
         if cmd in ['/итоги', '/day', '/день']:
             report = await generate_report("day")
-            await message.reply(report, parse_mode="Markdown")
+            await message.reply(report)
             return
         elif cmd in ['/неделя', '/week']:
             report = await generate_report("week")
-            await message.reply(report, parse_mode="Markdown")
+            await message.reply(report)
             return
         elif cmd in ['/топ', '/top']:
             report = await generate_report("day", top_only=True)
-            await message.reply(report, parse_mode="Markdown")
+            await message.reply(report)
             return
         elif cmd in ['/я', '/мой_итог']:
             today = get_today_str()
@@ -495,7 +493,7 @@ async def handle_message(message: types.Message):
                     if u["checks"] > user_checks:
                         place += 1
                 
-                await message.reply(f"Твой результат за сегодня, {sender_name}: **{user_checks} чеков**. Это **{place} место** в рейтинге! Так держать! 💪🍵", parse_mode="Markdown")
+                await message.reply(f"Твой результат за сегодня, {sender_name}: {user_checks} чеков. Это {place} место в рейтинге! Так держать! 💪🍵")
             return
         elif cmd == '/цель':
             if len(cmd_parts) > 1:
@@ -504,7 +502,7 @@ async def handle_message(message: types.Message):
                     daily_goal["target"] = new_target
                     daily_goal["set_by"] = sender_name
                     daily_goal["is_auto_month"] = False
-                    await message.reply(f"🎯 Цель на сегодня установлена вручную: **{new_target} чеков**! Погнали! 🚀🥨", parse_mode="Markdown")
+                    await message.reply(f"🎯 Цель на сегодня установлена вручную: {new_target} чеков! Погнали! 🚀🥨")
                 except ValueError:
                     await message.reply("Пожалуйста, напиши число после команды. Например: `/цель 50`")
             else:
@@ -513,7 +511,7 @@ async def handle_message(message: types.Message):
                     await message.reply("Цель на сегодня еще не установлена. Напиши `/цель 50`, чтобы задать её!")
                 else:
                     progress = int((total / daily_goal["target"]) * 100) if daily_goal["target"] > 0 else 0
-                    await message.reply(f"🎯 **Прогресс по цели:** {total} из {daily_goal['target']} ({progress}%). Осталось: {max(0, daily_goal['target'] - total)} чеков!", parse_mode="Markdown")
+                    await message.reply(f"🎯 Прогресс по цели: {total} из {daily_goal['target']} ({progress}%). Осталось: {max(0, daily_goal['target'] - total)} чеков!")
             return
         elif cmd == '/план':
             if len(cmd_parts) > 1:
@@ -521,17 +519,17 @@ async def handle_message(message: types.Message):
                     new_plan = int(cmd_parts[1])
                     global MAX_PLAN
                     MAX_PLAN = new_plan
-                    await message.reply(f"⚙️ Максимальный план обновлен: **{MAX_PLAN} чеков**. Бот не будет ставить цели выше этого значения. 🥨", parse_mode="Markdown")
+                    await message.reply(f"⚙️ Максимальный план обновлен: {MAX_PLAN} чеков. Бот не будет ставить цели выше этого значения. 🥨")
                 except ValueError:
                     await message.reply("Пожалуйста, напиши число после команды. Например: `/план 80`")
             else:
-                await message.reply(f"Текущий максимальный план: **{MAX_PLAN} чеков**.")
+                await message.reply(f"Текущий максимальный план: {MAX_PLAN} чеков.")
             return
         elif cmd == '/месяц':
             daily_goal["is_auto_month"] = True
             target = get_daily_target_for_today()
             daily_goal["target"] = target
-            await message.reply(f"📅 Включен режим месячного плана (всего {MONTHLY_PLAN} чеков).\nСегодня (с учетом вчера) нужно сделать: **{target} чеков**! 🥨", parse_mode="Markdown")
+            await message.reply(f"📅 Включен режим месячного плана (всего {MONTHLY_PLAN} чеков).\nСегодня (с учетом вчера) нужно сделать: {target} чеков! 🥨")
             return
         else:
             return
@@ -544,7 +542,7 @@ async def handle_message(message: types.Message):
             total_checks = int(match_total.group(1))
             today = get_today_str()
             daily_total_checks[today] = total_checks
-            await message.reply(f"📊 Принято! Общее количество чеков за сегодня: **{total_checks}**. 🥨\nТеперь я могу рассчитать процент СБП в итогах! 📈")
+            await message.reply(f"📊 Принято! Общее количество чеков за сегодня: {total_checks}. 🥨\nТеперь я могу рассчитать процент СБП в итогах! 📈")
             return
     
     if len(words) > 4:
@@ -648,26 +646,23 @@ async def handle_message(message: types.Message):
     if daily_goal["target"] > 0:
         new_total = get_total_today()
         if new_total >= daily_goal["target"] and new_total - num < daily_goal["target"]:
-             await message.reply(f"🎉 **УРА! ЦЕЛЬ {daily_goal['target']} ЧЕКОВ ДОСТИГНУТА!** 🎉\nВы невероятные! Так держать! 🚀🥨")
+             await message.reply(f"🎉 УРА! ЦЕЛЬ {daily_goal['target']} ЧЕКОВ ДОСТИГНУТА! 🎉\nВы невероятные! Так держать! 🚀🥨")
              
     praise = random.choice(PRAISE_PHRASES).replace("Принято! ", "").replace("Принято!", "")
     await message.reply(f"{target_display_name}, принято! {num} чеков. {praise.strip()}")
 
 async def main():
-    scheduler = AsyncIOScheduler()
+    # Устанавливаем часовой пояс Красноярска для планировщика
+    krasnoyarsk_tz = pytz.timezone("Asia/Krasnoyarsk")
+    scheduler = AsyncIOScheduler(timezone=krasnoyarsk_tz)
+    
     scheduler.add_job(set_morning_goal, 'cron', hour=10, minute=0)
     scheduler.add_job(scheduled_day_report, 'cron', hour=23, minute=0)
     scheduler.add_job(scheduled_week_report, 'cron', day_of_week='sun', hour=23, minute=0)
     scheduler.add_job(send_reminder, 'cron', hour=20, minute=0)
     scheduler.add_job(ask_for_monthly_plan, 'cron', day=1, hour=9, minute=0)
     scheduler.add_job(send_total_checks_reminder, 'cron', hour=22, minute=5)
-    
-    # Автоматический отчет в последний день месяца в 23:05
-    # (Если сегодня последний день месяца, запускаем)
-    today = datetime.now()
-    last_day = calendar.monthrange(today.year, today.month)[1]
-    if today.day == last_day:
-        scheduler.add_job(month_end_report, 'cron', hour=23, minute=5)
+    scheduler.add_job(check_month_end, 'cron', hour=23, minute=5)
 
     scheduler.start()
     print("Бот запущен...")
